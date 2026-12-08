@@ -1,0 +1,198 @@
+<#
+.SYNOPSIS
+    Removes the CML VM built by Build-CmlLab.ps1.
+
+.DESCRIPTION
+    Run it from the kit folder. It says what it will delete, then asks you to
+    type Y before deleting anything. By default it removes the VM, the kit's
+    setup passwords and SSH key for it, and its known-hosts entries. It keeps
+    the downloads (Ubuntu image, CML files, Cisco's scripts) and LabConfig.ps1,
+    so Build-CmlLab.ps1 can build again without downloading anything.
+    If the VM was deleted in Workstation instead, it tidies up what's left.
+    Only the VM's own folder is deleted, even if VMFolder points at a folder
+    shared with other VMs. Windows' Hyper-V setting is not touched.
+
+.PARAMETER IncludeDownloads
+    Also delete the downloads: the media, ubuntu and build folders and
+    setup.log. The scripts and LabConfig.ps1 are always kept.
+
+.EXAMPLE
+    .\Remove-CmlLab.ps1
+#>
+[CmdletBinding()]
+param([switch]$IncludeDownloads)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+$KitRoot = $PSScriptRoot
+$P = Get-LabPaths $KitRoot
+
+function Get-SizeText($p) {
+    $bytes = (Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    if ($bytes -ge 1GB) { '{0:N1} GB' -f ($bytes / 1GB) } else { '{0:N0} MB' -f ($bytes / 1MB) }
+}
+function Get-VmName($vmx) { [IO.Path]::GetFileNameWithoutExtension($vmx) }
+
+# ------------------------------------------------------------------ find the VM
+# Where Build-CmlLab.ps1 recorded it, where LabConfig.ps1 says it is now, and
+# anything in the kit's own vm folder. LabConfig is read loosely here, so a
+# mistake in it doesn't stop the cleanup.
+$recorded = if (Test-Path $P.BuiltVm) { (Get-Content $P.BuiltVm -Raw).Trim() } else { '' }
+$candidates = @()
+if ($recorded) { $candidates += $recorded }
+$name = 'CML'; $folder = ''
+try {
+    . $P.Config
+    if ($LabConfig.VMName) { $name = "$($LabConfig.VMName)" }
+    if ($LabConfig.VMFolder) { $folder = "$($LabConfig.VMFolder)".Trim().TrimEnd('\') }
+} catch { }
+$vmDir = if ($folder) { $folder } else { $P.VmDir }
+$candidates += Join-Path $vmDir "$name\$name.vmx"
+$candidates += @(Get-ChildItem $P.VmDir -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName "$($_.Name).vmx" })
+# Only a .vmx inside a folder of the same name, which is how the kit builds
+# them, so nothing else in a shared VM folder can be picked up.
+function Test-KitShaped($vmx) { (Split-Path (Split-Path $vmx) -Leaf) -eq (Get-VmName $vmx) }
+$vms = @($candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
+        ForEach-Object { (Resolve-Path -LiteralPath $_).Path } | Sort-Object -Unique |
+        Where-Object { Test-KitShaped $_ })
+
+# Leftovers of a VM deleted in Workstation rather than by this script: the
+# recorded VM's folder with its .vmx gone, or a folder in the kit's own vm
+# folder with no .vmx. Never a folder that still holds any VM.
+$leftovers = @()
+$leftoverDirs = @()
+if ($recorded -and -not (Test-Path -LiteralPath $recorded) -and (Test-KitShaped $recorded)) { $leftoverDirs += Split-Path $recorded }
+$leftoverDirs += @(Get-ChildItem $P.VmDir -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+foreach ($d in ($leftoverDirs | Sort-Object -Unique)) {
+    if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Filter *.vmx -File -ErrorAction SilentlyContinue)) {
+        $leftovers += $d
+    }
+}
+
+$ws = Find-Workstation
+$vmrun = if ($ws) { Join-Path $ws 'vmrun.exe' } else { $null }
+$running = if ($vmrun) { @(& $vmrun -T ws list | Select-Object -Skip 1) } else { @() }
+
+$knownHost = Join-Path $env:USERPROFILE '.ssh\known_hosts'
+# Earlier versions of the kit kept these in the user profile instead.
+$oldKey    = Join-Path $env:USERPROFILE '.ssh\cmllabkit_ed25519'
+$oldCreds  = Join-Path $env:USERPROFILE '.cmllabkit'
+$preview   = Join-Path $P.Build 'user-data.preview.yaml'
+$downloads = @($P.Media, $P.Ubuntu, $P.Build, $P.Log) | Where-Object { Test-Path $_ }
+
+# ------------------------------------------------------------------ list
+Write-Host 'Removing the CML lab.'
+Write-Host ''
+$lines = @()
+$ips = @()
+foreach ($v in $vms) {
+    $isOn = $running -contains $v
+    $state = if ($isOn) { 'running; it will be shut down first' } else { 'switched off' }
+    $lines += "The VM '$(Get-VmName $v)' ($state, $(Get-SizeText (Split-Path $v)))."
+    if ($isOn) {
+        $ip = (& $vmrun -T ws getGuestIPAddress $v | Select-Object -First 1)
+        if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { $ips += $ip }
+    }
+}
+foreach ($d in $leftovers) {
+    $lines += "What's left of the VM '$(Split-Path $d -Leaf)', which was deleted in Workstation."
+}
+
+$hostEntries = @()
+if ((Test-Path $knownHost) -and $ips) {
+    foreach ($ip in $ips) {
+        foreach ($h in "[$ip]:1122", $ip) {
+            $o = ssh-keygen.exe -F $h -f $knownHost
+            if ($o) { $hostEntries += $h }
+        }
+    }
+}
+if ($hostEntries) { $lines += 'Its entries in your SSH known-hosts file.' }
+
+$others = @()
+if (Test-Path $P.Creds) {
+    $others += $P.Creds
+    $lines += 'The setup passwords and SSH key the kit made for it.'
+}
+$old = @()
+if (Test-Path $oldKey) { $old += $oldKey; $old += "$oldKey.pub" }
+if (Test-Path $oldCreds) { $old += $oldCreds }
+if ($old) { $lines += 'Passwords and an SSH key left in your user folder by an earlier version of the kit.' }
+$others += $old
+if ($IncludeDownloads -and $downloads) {
+    $total = 0
+    foreach ($d in $downloads) {
+        $total += (Get-ChildItem -LiteralPath $d -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    }
+    $lines += "The downloads: the media, ubuntu and build folders, and setup.log ($('{0:N1} GB' -f ($total / 1GB)))."
+}
+
+# Small things that need no mention: the preview file, and the kit's note of
+# which VM it built once that VM is gone.
+$quiet = @()
+if (Test-Path $preview) { $quiet += $preview }
+if ((Test-Path $P.BuiltVm) -and ($vms -or $leftovers -or -not ($recorded -and (Test-Path -LiteralPath $recorded)))) { $quiet += $P.BuiltVm }
+
+if (-not $lines) {
+    foreach ($q in $quiet) { Remove-Item -LiteralPath $q -Force }
+    Write-Host 'There''s no lab to remove.'
+    return
+}
+
+Write-Host 'This deletes:'
+foreach ($l in $lines) { Write-Info $l }
+Write-Host ''
+if ($IncludeDownloads) {
+    Write-Host 'LabConfig.ps1 and the scripts are kept. Your own SSH keys, for example in a password manager, are never touched.'
+} else {
+    Write-Host 'The downloads and LabConfig.ps1 are kept, so you can build again straight away. Your own SSH keys, for example in a password manager, are never touched.'
+}
+
+# ------------------------------------------------------------------ confirm
+Write-Host ''
+$answer = Read-Host 'Type Y to delete these, or anything else to cancel'
+if ($answer -ne 'Y') { Write-Host 'Cancelled. Nothing was deleted.'; return }
+
+# ------------------------------------------------------------------ delete
+# Shutting the VM down can take a minute or more of silence, so the sound at
+# the end (success or failure) says when to read the screen.
+try {
+    foreach ($v in $vms) {
+        $vn = Get-VmName $v
+        if ($running -contains $v) {
+            Write-Info "Shutting down '$vn'..."
+            & $vmrun -T ws stop $v soft | Out-Null
+            $t = 0
+            while (((& $vmrun -T ws list) -contains $v) -and $t -lt 90) { Start-Sleep 5; $t += 5 }
+            if ((& $vmrun -T ws list) -contains $v) {
+                Write-Info 'It didn''t shut down in time, so it''s being switched off.'
+                & $vmrun -T ws stop $v hard | Out-Null
+                Start-Sleep 5
+            }
+        }
+        try { Remove-Item -LiteralPath (Split-Path $v) -Recurse -Force; Write-Info "The VM '$vn' is deleted." }
+        catch { throw "Couldn't delete the VM '$vn'. If it's open in a Workstation tab, close the tab and run this again. ($($_.Exception.Message))" }
+    }
+    foreach ($d in $leftovers) {
+        try { Remove-Item -LiteralPath $d -Recurse -Force; Write-Info "What was left of '$(Split-Path $d -Leaf)' is deleted." }
+        catch { throw "Couldn't delete what was left of '$(Split-Path $d -Leaf)'. If it's open in Workstation, close it and run this again. ($($_.Exception.Message))" }
+    }
+    if ((Test-Path $P.VmDir) -and -not (Get-ChildItem $P.VmDir -Force)) { Remove-Item -LiteralPath $P.VmDir -Force }
+    foreach ($h in $hostEntries) { ssh-keygen.exe -R $h -f $knownHost 2>&1 | Out-Null }
+    if ($hostEntries) { Write-Info 'Known-hosts entries removed.' }
+    foreach ($o in $others) { if (Test-Path $o) { Remove-Item -LiteralPath $o -Recurse -Force } }
+    if ($others) { Write-Info 'Passwords and SSH key removed.' }
+    foreach ($q in $quiet) { if (Test-Path $q) { Remove-Item -LiteralPath $q -Force } }
+    if ($IncludeDownloads) {
+        foreach ($d in $downloads) { if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+        if ($downloads) { Write-Info 'Downloads deleted.' }
+    }
+
+    Write-Host ''
+    Write-Host 'Done. If the VM is still listed in Workstation''s library, it''ll show as missing; remove it there.'
+    Write-Host 'Hyper-V wasn''t changed. Use "Switch to Hyper-V mode.cmd" in the kit''s Kit folder if you want it back on.'
+}
+finally {
+    Invoke-DoneSound
+}

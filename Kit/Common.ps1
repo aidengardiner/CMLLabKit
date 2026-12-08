@@ -1,0 +1,323 @@
+# Shared by New-CmlLab.ps1, Build-CmlLab.ps1 and Remove-CmlLab.ps1.
+# Dot-source it:  . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+
+function Write-Step($text) { Write-Host ''; Write-Host "== $text" }
+function Write-Info($text) { Write-Host "   $text" }
+
+# Plays Windows' notification sound. Screen readers often don't read text that
+# appears after a long quiet wait, so the scripts play this when they finish,
+# or need an answer, after one; it says "read the screen now". It waits for
+# the sound to end, as a script that exits straight away would cut it off.
+function Invoke-DoneSound {
+    try {
+        $wav = Join-Path $env:WINDIR 'Media\Windows Notify System Generic.wav'
+        if (Test-Path $wav) { (New-Object System.Media.SoundPlayer $wav).PlaySync() }
+        else { [System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 800 }
+    } catch { }   # no sound device: carry on silently
+}
+
+# Run a program, returning its output as text without PowerShell treating
+# messages on its error stream as failures.
+function Invoke-Quiet {
+    param([string]$Exe, [string[]]$Arguments)
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } }
+    finally { $ErrorActionPreference = $old }
+    [pscustomobject]@{ Output = ($out -join "`n"); ExitCode = $LASTEXITCODE }
+}
+
+# Run one of VMware's tools. When it works, it says nothing: the caller says
+# what's happening in plain words. When it fails, its messages are shown (and
+# so kept in setup.log), without the hundreds of percentage lines.
+function Invoke-Tool {
+    param([string]$Exe, [string[]]$Arguments, [string]$Name)
+    $r = Invoke-Quiet $Exe $Arguments
+    if (-not $r.ExitCode) { return }
+    $skip = '^\s*$|Disk progress:|Grow: \d+% done|third-party|utility in the virtual machine|partitions\. For more|std_adp\.php|^WARNING: If the virtual disk|enableMPTSupport|^Warning:\s*$'
+    $r.Output -split "`r?`n" | Where-Object { $_ -notmatch $skip } | ForEach-Object { Write-Info ($_.Trim()) }
+    throw "$Name failed (exit $($r.ExitCode))."
+}
+
+# VMware Workstation's folder: 26H1 and later are 64-bit, in Program Files;
+# older versions were in Program Files (x86). Returns $null if not installed.
+function Find-Workstation {
+    'C:\Program Files\VMware\VMware Workstation', 'C:\Program Files (x86)\VMware\VMware Workstation' |
+        Where-Object { Test-Path (Join-Path $_ 'vmrun.exe') } | Select-Object -First 1
+}
+
+# Whether Hyper-V would stop the CML VM from starting. CML needs nested
+# virtualisation, which VMware can only give when Windows' hypervisor is off.
+#   Off           - the hypervisor isn't running, so the VM can start.
+#   On            - it's running and the kit's switch script hasn't been run.
+#   RestartNeeded - "Switch to CML mode.cmd" has run (it leaves a record in
+#                   ProgramData), but Windows hasn't restarted since.
+# Reading these needs no admin rights.
+function Get-HyperVState {
+    if (-not (Get-CimInstance Win32_ComputerSystem).HypervisorPresent) { return 'Off' }
+    if (Test-Path (Join-Path $env:ProgramData 'CMLLabKit\hyperv-before.txt')) { return 'RestartNeeded' }
+    'On'
+}
+
+# Runs "Switch to CML mode.cmd" from the Kit folder, elevated, without letting
+# it restart the PC. Windows asks for permission first. Returns $true if it
+# finished without errors.
+function Invoke-CmlModeSwitch($KitRoot) {
+    $cmd = Join-Path $KitRoot 'Kit\Switch to CML mode.cmd'
+    try {
+        $proc = Start-Process -FilePath $cmd -ArgumentList 'norestart' -Verb RunAs -Wait -PassThru
+        return ($proc.ExitCode -eq 0)
+    } catch {
+        # Most often the Windows permission prompt was declined.
+        return $false
+    }
+}
+
+# All the paths the kit uses. Like MSLab, everything lives in the kit folder
+# itself; only the VM can go elsewhere (VMFolder in LabConfig.ps1).
+function Get-LabPaths($KitRoot) {
+    $p = @{ Root = $KitRoot }
+    $p.Media   = Join-Path $KitRoot 'media'
+    $p.Ubuntu  = Join-Path $KitRoot 'ubuntu'
+    $p.Build   = Join-Path $KitRoot 'build'
+    $p.CmlData = Join-Path $p.Build 'cloud-cml-data'
+    $p.VmDir   = Join-Path $KitRoot 'vm'            # replaced by VMFolder if it's set
+    $p.Config  = Join-Path $KitRoot 'LabConfig.ps1'
+    $p.Log     = Join-Path $KitRoot 'setup.log'
+    $p.BuiltVm = Join-Path $p.Build 'built-vm.txt'  # where Build-CmlLab.ps1 put the VM
+    $p.Creds   = Join-Path $KitRoot 'credentials'   # passwords and the kit's SSH key
+    $p.SshKey  = Join-Path $p.Creds 'cmllabkit_ed25519'
+    $p
+}
+
+# Creates the credentials folder so that only the current user can open it.
+# Files made inside inherit that, which Windows' ssh also insists on for keys.
+function New-CredentialsFolder($Path) {
+    if (-not (Test-Path $Path)) { New-Item -ItemType Directory $Path | Out-Null }
+    $me = "$env:USERDOMAIN\$env:USERNAME"
+    $r = Invoke-Quiet icacls.exe @($Path, '/inheritance:r', '/grant:r', "${me}:(OI)(CI)F")
+    if ($r.ExitCode) { throw "Couldn't restrict $Path to your account (icacls exit $($r.ExitCode)): $($r.Output)" }
+}
+
+# The OneDrive folder a path is inside, or $null. OneDrive would try to sync
+# gigabytes of CML files and VM disks, and can lock them while it does.
+function Get-OneDriveParent($Path) {
+    foreach ($od in $env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) {
+        if ($od -and ($Path.TrimEnd('\') + '\').StartsWith($od.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $od }
+    }
+    $null
+}
+
+# Stops if the kit folder is inside OneDrive.
+function Assert-NotOneDrive($KitRoot) {
+    $od = Get-OneDriveParent $KitRoot
+    if ($od) {
+        throw ("The kit folder is inside OneDrive ($od).`n" +
+            "   The kit keeps about 3 GB of CML files in its own folder, and OneDrive would try to upload them all.`n" +
+            "   Move the whole kit folder somewhere outside OneDrive, for example C:\CMLLabKit, then run this again from there.")
+    }
+}
+
+# The VM's .vmx path for the given settings.
+function Get-VmxPath($P, $Cfg) {
+    Join-Path $P.VmDir "$($Cfg.VMName)\$($Cfg.VMName).vmx"
+}
+
+# Time zone names. Windows uses its own names ("GMT Standard Time"), Ubuntu
+# uses IANA names ("Europe/London"). Windows 10 1903 and later include ICU,
+# which converts between them, so this PC's zone can be used and a typed name
+# can be checked. Without ICU, both helpers return $null.
+function Initialize-Icu {
+    if ('CmlLabKit.Icu' -as [type]) { return $true }
+    try {
+        Add-Type -ErrorAction Stop -Namespace CmlLabKit -Name Icu -MemberDefinition @'
+[DllImport("icu.dll", CharSet = CharSet.Unicode)]
+public static extern int ucal_getTimeZoneIDForWindowsID(string winid, int len, IntPtr region, System.Text.StringBuilder id, int capacity, ref int status);
+[DllImport("icu.dll", CharSet = CharSet.Unicode)]
+public static extern int ucal_getWindowsTimeZoneID(string id, int len, System.Text.StringBuilder winid, int capacity, ref int status);
+'@
+        return $true
+    } catch { return $false }
+}
+
+# This PC's time zone as an IANA name, or $null if it can't be worked out.
+function Get-HostTimeZone {
+    if (-not (Initialize-Icu)) { return $null }
+    try {
+        $win = (Get-TimeZone).Id
+        $sb = New-Object System.Text.StringBuilder 128; $status = 0
+        $n = [CmlLabKit.Icu]::ucal_getTimeZoneIDForWindowsID($win, $win.Length, [IntPtr]::Zero, $sb, $sb.Capacity, [ref]$status)
+        if ($status -le 0 -and $n -gt 0) { return $sb.ToString() }
+    } catch { }
+    $null
+}
+
+# $true or $false for whether an IANA name is known, or $null if it can't be checked.
+function Test-TimeZoneName($Name) {
+    if ($Name -in 'UTC', 'Etc/UTC') { return $true }
+    if (-not (Initialize-Icu)) { return $null }
+    try {
+        $sb = New-Object System.Text.StringBuilder 128; $status = 0
+        $n = [CmlLabKit.Icu]::ucal_getWindowsTimeZoneID($Name, $Name.Length, $sb, $sb.Capacity, [ref]$status)
+        return ($status -le 0 -and $n -gt 0)
+    } catch { return $null }
+}
+
+# This PC's keyboard layout as a Linux (XKB) layout name, or $null if it
+# isn't one of the common ones below.
+function Get-HostKeyboardLayout {
+    $map = @{
+        '00000409' = 'us'; '00020409' = 'us'; '00010409' = 'us'; '00000809' = 'gb'; '00001809' = 'ie'
+        '00001009' = 'ca'; '00000c0c' = 'ca'; '00000407' = 'de'; '00000807' = 'ch'; '0000100c' = 'ch'
+        '0000040c' = 'fr'; '0000080c' = 'be'; '00000813' = 'be'; '00000413' = 'nl'; '00000410' = 'it'
+        '0000040a' = 'es'; '0000080a' = 'latam'; '00000816' = 'pt'; '00000416' = 'br'; '00010416' = 'br'
+        '00000406' = 'dk'; '00000414' = 'no'; '0000041d' = 'se'; '0000040b' = 'fi'; '0000040f' = 'is'
+        '00000415' = 'pl'; '00000405' = 'cz'; '0000041b' = 'sk'; '0000040e' = 'hu'; '00000418' = 'ro'
+        '00000419' = 'ru'; '00000422' = 'ua'; '00000408' = 'gr'; '0000041f' = 'tr'; '00000411' = 'jp'
+        '00000412' = 'kr'; '0000040d' = 'il'
+    }
+    try {
+        $tip = @((Get-WinUserLanguageList)[0].InputMethodTips)[0]
+        if ($tip -match '^[0-9A-Fa-f]{4}:([0-9A-Fa-f]{8})$') { return $map[$Matches[1].ToLower()] }
+    } catch { }
+    $null
+}
+
+# Reads LabConfig.ps1, fills in anything missing with the defaults from the
+# template, and stops with a plain explanation if a value isn't usable.
+function Read-LabConfig {
+    param([string]$KitRoot, [string]$ConfigFile)
+    . (Join-Path $KitRoot 'Kit\LabConfig.template.ps1')
+    $defaults = $LabConfig
+    $parseErrors = $null
+    [void][Management.Automation.Language.Parser]::ParseFile($ConfigFile, [ref]$null, [ref]$parseErrors)
+    if ($parseErrors) {
+        $e = $parseErrors[0]
+        throw ("LabConfig.ps1 can't be read: line $($e.Extent.StartLineNumber): $($e.Message)`n" +
+            "   Check that every value has matching quotes and each setting is on its own line.`n" +
+            "   To start again, delete LabConfig.ps1 and run New-CmlLab.ps1; a fresh one with the defaults is created.")
+    }
+    . $ConfigFile
+    if ($LabConfig -isnot [hashtable]) { throw "$ConfigFile must set `$LabConfig = @{ ... }." }
+    $c = @{}
+    foreach ($k in $defaults.Keys) { $c[$k] = if ($LabConfig.ContainsKey($k)) { $LabConfig[$k] } else { $defaults[$k] } }
+    foreach ($k in $LabConfig.Keys) { if (-not $defaults.ContainsKey($k)) { throw "LabConfig.ps1: unknown setting '$k'. Check the spelling." } }
+
+    $problems = @()
+    $hostCpus = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+    $hostGB   = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+    if ($c.VMName -notmatch '^[A-Za-z0-9_-]{1,40}$') { $problems += "VMName '$($c.VMName)': use only letters, numbers, - and _." }
+    if (-not ($c.CPUs -is [int]) -or $c.CPUs -lt 2 -or $c.CPUs -gt $hostCpus) { $problems += "CPUs $($c.CPUs): must be a whole number from 2 to $hostCpus (this PC's limit)." }
+    if (-not ($c.MemoryGB -is [int]) -or $c.MemoryGB -lt 8 -or $c.MemoryGB -gt ($hostGB - 4)) { $problems += "MemoryGB $($c.MemoryGB): must be a whole number from 8 to $($hostGB - 4) (this PC has $hostGB GB; Windows needs about 4)." }
+    if (-not ($c.DiskGB -is [int]) -or $c.DiskGB -lt 32 -or $c.DiskGB -gt 2000) { $problems += "DiskGB $($c.DiskGB): must be a whole number from 32 to 2000." }
+    if ($c.Network -notin 'nat', 'bridged', 'hostonly') { $problems += "Network '$($c.Network)': must be 'nat', 'bridged' or 'hostonly'." }
+    if ($c.Hostname -notmatch '^(?=.{1,63}$)[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$') { $problems += "Hostname '$($c.Hostname)': letters, numbers and -, not starting or ending with -." }
+    foreach ($u in 'AdminUser', 'SysadminUser') {
+        if ($c[$u] -cnotmatch '^[a-z_][a-z0-9_-]{0,31}$') { $problems += "$u '$($c[$u])': lower-case letters, numbers, - and _, starting with a letter." }
+    }
+    if ($c.SysadminUser -in 'root', 'ubuntu', 'virl2', 'libvirt-qemu', 'daemon', 'bin', 'sys', 'nobody') { $problems += "SysadminUser '$($c.SysadminUser)' is reserved on the server. Pick another name." }
+    if ($c.AdminUser -eq $c.SysadminUser) { $problems += 'AdminUser and SysadminUser must be different.' }
+    # Licence: only for paid editions; empty for CML-Free.
+    if ($c.LicenseToken -isnot [string]) { $problems += "LicenseToken must be text in quotes, or ''." }
+    else {
+        $c.LicenseToken = $c.LicenseToken.Trim()
+        # Goes into a shell file in quotes, so only the characters tokens use.
+        if ($c.LicenseToken -and $c.LicenseToken -notmatch '^[A-Za-z0-9%+/=._-]{20,2000}$') {
+            $problems += "LicenseToken doesn't look like a registration token. Copy it again from Cisco's Smart Software Manager; it's one long line of letters, numbers and symbols such as % and =."
+        }
+    }
+    if ($c.LicenseType -cnotin 'CML_Personal', 'CML_Personal40', 'CML_Enterprise', 'CML_Education') {
+        $problems += "LicenseType '$($c.LicenseType)': must be 'CML_Personal', 'CML_Personal40', 'CML_Enterprise' or 'CML_Education'."
+    }
+    if (-not ($c.LicenseNodes -is [int]) -or $c.LicenseNodes -lt 0 -or $c.LicenseNodes -gt 10000) {
+        $problems += "LicenseNodes $($c.LicenseNodes): must be a whole number, 0 or more."
+    } elseif ($c.LicenseNodes -gt 0 -and $c.LicenseType -notin 'CML_Enterprise', 'CML_Education') {
+        $problems += "LicenseNodes only applies to CML_Enterprise and CML_Education. Set it to 0 for $($c.LicenseType)."
+    }
+    foreach ($b in 'EnablePatty', 'StartAfterBuild') { if ($c[$b] -isnot [bool]) { $problems += "$b must be `$true or `$false." } }
+
+    # VM folder: empty means the vm folder inside the kit.
+    if ($c.VMFolder -isnot [string]) { $problems += "VMFolder must be a folder path in quotes, or ''." }
+    elseif ($c.VMFolder.Trim()) {
+        $vf = $c.VMFolder.Trim()
+        if ($vf.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0 -or $vf -notmatch '^[A-Za-z]:\\') {
+            $problems += "VMFolder '$vf': use a full path starting with a drive letter, for example 'D:\VMs'."
+        } elseif (Get-OneDriveParent $vf) {
+            $problems += "VMFolder '$vf' is inside OneDrive, which would try to upload the VM's disk. Pick a folder outside OneDrive."
+        } elseif (-not (Test-Path -LiteralPath ([IO.Path]::GetPathRoot($vf)))) {
+            $problems += "VMFolder '$vf': drive $([IO.Path]::GetPathRoot($vf)) doesn't exist."
+        } else { $c.VMFolder = $vf.TrimEnd('\') }
+    } else { $c.VMFolder = '' }
+
+    # Time zone and keyboard: empty means the same as this PC.
+    $c.TimeZoneNote = ''
+    if ($c.TimeZone -isnot [string]) { $problems += "TimeZone must be text in quotes, or ''." }
+    elseif (-not $c.TimeZone.Trim()) {
+        $tz = Get-HostTimeZone
+        if ($tz) { $c.TimeZone = $tz; $c.TimeZoneNote = ' (same as this PC)' }
+        else { $c.TimeZone = 'UTC'; $c.TimeZoneNote = " (this PC's couldn't be worked out; set TimeZone to change it)" }
+    } else {
+        $c.TimeZone = $c.TimeZone.Trim()
+        $ok = Test-TimeZoneName $c.TimeZone
+        if ($ok -eq $false -or ($ok -eq $null -and $c.TimeZone -notmatch '^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$')) {
+            $problems += "TimeZone '$($c.TimeZone)' isn't a time zone name Linux knows. Use the form Region/City, for example 'Europe/London' or 'America/New_York', or 'UTC'."
+        }
+    }
+    $c.KeyboardNote = ''
+    if ($c.KeyboardLayout -isnot [string]) { $problems += "KeyboardLayout must be text in quotes, or ''." }
+    elseif (-not $c.KeyboardLayout.Trim()) {
+        $kb = Get-HostKeyboardLayout
+        if ($kb) { $c.KeyboardLayout = $kb; $c.KeyboardNote = ' (same as this PC)' }
+        else { $c.KeyboardLayout = 'us'; $c.KeyboardNote = " (this PC's couldn't be worked out; set KeyboardLayout to change it)" }
+    } elseif ($c.KeyboardLayout.Trim() -cnotmatch '^[a-z]{2,6}$') {
+        $problems += "KeyboardLayout '$($c.KeyboardLayout)': use a Linux layout name in lower case, for example 'gb', 'us', 'de' or 'fr'."
+    } else { $c.KeyboardLayout = $c.KeyboardLayout.Trim() }
+
+    # SSH key: empty means the kit makes one; otherwise public key text or a .pub file path.
+    $c.SshKeyFingerprint = ''
+    if ($c.SshPublicKey -isnot [string]) { $problems += "SshPublicKey must be text in quotes, or ''." }
+    elseif ($c.SshPublicKey.Trim()) {
+        $k = $c.SshPublicKey.Trim()
+        $isFile = $false
+        if ($k -notmatch '^(ssh-|ecdsa-|sk-)' -and $k -notmatch '[\r\n]' -and $k.IndexOfAny([IO.Path]::GetInvalidPathChars()) -lt 0) {
+            $isFile = Test-Path -LiteralPath $k -PathType Leaf
+        }
+        if ($isFile) {
+            $k = (Get-Content -LiteralPath $k | Where-Object { $_.Trim() } | Select-Object -First 1)
+            if ($k) { $k = $k.Trim() }
+        }
+        if ($k -match 'PRIVATE KEY') {
+            $problems += 'SshPublicKey contains a PRIVATE key. Remove it from LabConfig.ps1 now, and paste the PUBLIC key instead (it starts with ssh-ed25519 or ssh-rsa).'
+        } elseif ($k -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [^\r\n]*)?$') {
+            $problems += "SshPublicKey isn't a public key or a path to one. It should be one line starting with ssh-ed25519 or ssh-rsa."
+        } else {
+            $tmp = Join-Path $env:TEMP "cmllab-key-$PID.pub"
+            Set-Content -Encoding ascii -LiteralPath $tmp $k
+            $fp = Invoke-Quiet ssh-keygen.exe @('-l', '-f', $tmp)
+            Remove-Item -LiteralPath $tmp -Force
+            if ($fp.ExitCode) { $problems += 'SshPublicKey looks like a key but is damaged or incomplete. Copy the whole public key again; it is one long line.' }
+            else { $c.SshPublicKey = $k; $c.SshKeyFingerprint = ($fp.Output -split '\s+')[1] }
+        }
+    } else { $c.SshPublicKey = '' }
+
+    if ($problems) {
+        throw ("LabConfig.ps1 has problems. Fix them, save, and run this again:`n   - " + ($problems -join "`n   - "))
+    }
+    $c
+}
+
+# Reads the lab's settings back in one sentence, plus the SSH key.
+function Write-LabSettings($Cfg) {
+    Write-Info ("Settings: VM '{0}', {1} CPUs, {2} GB memory, {3} GB disk, {4} network, hostname {5}, users {6} and {7}, PATty {8}, start after build {9}." -f
+        $Cfg.VMName, $Cfg.CPUs, $Cfg.MemoryGB, $Cfg.DiskGB, $Cfg.Network, $Cfg.Hostname, $Cfg.AdminUser, $Cfg.SysadminUser,
+        $(if ($Cfg.EnablePatty) { 'on' } else { 'off' }), $(if ($Cfg.StartAfterBuild) { 'on' } else { 'off' }))
+    if ($Cfg.VMFolder) { Write-Info "VM folder: your VMFolder setting" }
+    else { Write-Info "VM folder: the kit's vm folder" }
+    Write-Info "Time zone: $($Cfg.TimeZone)$($Cfg.TimeZoneNote)"
+    Write-Info "Keyboard layout: $($Cfg.KeyboardLayout)$($Cfg.KeyboardNote)"
+    if ($Cfg.SshPublicKey) { Write-Info "SSH key: your own public key, fingerprint $($Cfg.SshKeyFingerprint)" }
+    else { Write-Info 'SSH key: the kit''s own, in the credentials folder' }
+    if ($Cfg.LicenseToken) {
+        $extra = if ($Cfg.LicenseNodes) { " with $($Cfg.LicenseNodes) extra nodes" } else { '' }
+        Write-Info "Licence: $($Cfg.LicenseType)$extra, registered after the first restart. This is untested."
+    } else { Write-Info 'Licence: none (CML-Free)' }
+}

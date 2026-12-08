@@ -1,0 +1,136 @@
+<#
+.SYNOPSIS
+    Tells you when CML is ready, and the address to open it.
+
+.DESCRIPTION
+    Run it from the kit folder once you've started the VM, including straight
+    after starting it for the first time. It waits until CML has finished
+    starting, then says the web address, copies it to the clipboard, and
+    offers to open it in your browser. It also shows the SSH command.
+    It only reads; it never changes the VM.
+
+.EXAMPLE
+    .\Show-CmlLab.ps1
+#>
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+$P = Get-LabPaths $PSScriptRoot
+
+# ------------------------------------------------------------------ find the VM
+if (-not (Test-Path $P.BuiltVm)) {
+    Write-Host 'No VM has been built with this kit yet. Run Build-CmlLab.ps1 first.'
+    return
+}
+$vmx = (Get-Content $P.BuiltVm -Raw).Trim()
+$name = [IO.Path]::GetFileNameWithoutExtension($vmx)
+if (-not (Test-Path -LiteralPath $vmx)) {
+    Write-Host "The VM '$name' isn't there any more. Run Remove-CmlLab.ps1 to tidy up, then Build-CmlLab.ps1 to build it again."
+    return
+}
+$ws = Find-Workstation
+if (-not $ws) { Write-Host 'VMware Workstation isn''t installed, so the VM can''t be checked.'; return }
+$vmrun = Join-Path $ws 'vmrun.exe'
+
+function Test-Running { (& $vmrun -T ws list | Select-Object -Skip 1) -contains $vmx }
+if (-not (Test-Running)) {
+    Write-Host "The VM '$name' is switched off. Start it in Workstation, then run this again."
+    return
+}
+
+# User names from LabConfig.ps1, read loosely so a mistake there doesn't matter.
+$admin = 'admin'; $sysadmin = 'sysadmin'; $hasLicence = $false
+try {
+    . $P.Config
+    if ($LabConfig.AdminUser) { $admin = "$($LabConfig.AdminUser)" }
+    if ($LabConfig.SysadminUser) { $sysadmin = "$($LabConfig.SysadminUser)" }
+    if ("$($LabConfig.LicenseToken)".Trim()) { $hasLicence = $true }
+} catch { }
+
+# A paid licence's status, from CML's own API. Returns one plain sentence.
+function Get-LicenceText($ip) {
+    $credFile = Join-Path $P.Creds 'initial-credentials.txt'
+    $cred = @{}
+    if (Test-Path $credFile) {
+        Get-Content $credFile | ForEach-Object { $k, $v = $_ -split '=', 2; if ($v) { $cred[$k] = $v } }
+    }
+    if (-not $cred.app_pass) { return 'Licence: couldn''t check it here. Look in CML under Tools > Licensing.' }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }   # CML's own certificate
+    try {
+        $body = @{ username = $cred.app_user; password = $cred.app_pass } | ConvertTo-Json
+        $token = Invoke-RestMethod -Method Post -Uri "https://$ip/api/v0/authenticate" -ContentType 'application/json' -Body $body
+        $lic = Invoke-RestMethod -Uri "https://$ip/api/v0/licensing" -Headers @{ Authorization = "Bearer $token" }
+    } catch {
+        return 'Licence: couldn''t check it, perhaps because the admin password has been changed. Look in CML under Tools > Licensing.'
+    } finally {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = $null
+    }
+    $reg = "$($lic.registration.status)"; $auth = "$($lic.authorization.status)"
+    if ($reg -eq 'REGISTERED' -and $auth -eq 'IN_COMPLIANCE') { return 'Licence: registered and in compliance.' }
+    if ($reg -eq 'NOT_REGISTERED') {
+        return 'Licence: not registered yet. It''s registered in the background a minute or two after CML starts, so run this again shortly. If it stays like this, look in serial.log for lines starting "CML licence:".'
+    }
+    "Licence: registration $($reg.ToLower().Replace('_', ' ')), authorization $($auth.ToLower().Replace('_', ' '))."
+}
+
+# ------------------------------------------------------------------ wait
+# The first start takes about seven minutes (install, then a restart); later
+# starts about a minute. A progress line once a minute, not a stream.
+Write-Host "Waiting for CML on '$name' to be ready. The first start takes about seven minutes; after that, about a minute."
+Write-Host 'Press Ctrl+C to stop waiting; the VM carries on either way.'
+$limit = 30
+$start = Get-Date
+$lastNote = 0
+$ip = $null
+$ready = $false
+while (-not $ready) {
+    $mins = [int][Math]::Floor(((Get-Date) - $start).TotalMinutes)
+    if ($mins -ge $limit) { break }
+    if (-not (Test-Running)) {
+        Write-Host "The VM '$name' has switched off. Start it again, then run this again."
+        Invoke-DoneSound
+        return
+    }
+    $out = & $vmrun -T ws getGuestIPAddress $vmx 2>$null | Select-Object -First 1
+    if ("$out" -match '^\d+\.\d+\.\d+\.\d+$' -and "$out" -ne '0.0.0.0') {
+        $ip = "$out"
+        $json = curl.exe -sk --max-time 5 "https://$ip/api/v0/system_information" 2>$null
+        if ("$json" -match '"ready"\s*:\s*true') { $ready = $true; break }
+    }
+    if ($mins -gt $lastNote) {
+        $lastNote = $mins
+        $what = if ($ip) { 'CML is still starting' } else { 'the VM is still starting' }
+        $unit = if ($mins -eq 1) { 'minute' } else { 'minutes' }
+        Write-Host "Still waiting, $mins $unit so far; $what."
+    }
+    Start-Sleep 5
+}
+
+if (-not $ready) {
+    Write-Host "CML still isn't ready after $limit minutes."
+    if ($ip) { Write-Host "The VM's address is $ip, but CML isn't answering there yet." }
+    Write-Host "Open serial.log in the VM's folder in Notepad to see how far it got. The Troubleshooting part of the README has more."
+    Invoke-DoneSound
+    return
+}
+
+# ------------------------------------------------------------------ report
+$url = "https://$ip"
+Write-Host ''
+Write-Host "CML is ready at $url"
+try { Set-Clipboard -Value $url; Write-Host 'The address is on the clipboard.' } catch { }
+Write-Host "Log in as $admin. The first password is the app_pass line in credentials\initial-credentials.txt, unless you've changed it."
+Write-Host 'Your browser will warn that the certificate isn''t trusted. That''s expected; carry on to the site.'
+if ($hasLicence) { Write-Host (Get-LicenceText $ip) }
+if (Test-Path $P.SshKey) {
+    Write-Host "SSH, from the kit folder: ssh -i .\credentials\cmllabkit_ed25519 -p 1122 $sysadmin@$ip"
+} else {
+    Write-Host "SSH, with your own key: ssh -p 1122 $sysadmin@$ip"
+}
+Write-Host ''
+Invoke-DoneSound   # CML may have taken minutes; the sound says it's ready
+$answer = Read-Host 'Type Y to open CML in your browser now, or press Enter to finish'
+if ($answer -eq 'Y') { Start-Process $url }

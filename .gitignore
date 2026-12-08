@@ -1,0 +1,20 @@
+# Everything a lab creates in the kit folder stays out of the repo.
+# The credentials folder holds a VM's passwords and SSH private key: never commit it.
+credentials/
+LabConfig.ps1
+media/
+ubuntu/
+build/
+vm/
+setup.log
+
+# Release zips made by Build-Release.ps1 go on GitHub's Releases page instead.
+Output/
+
+# Build-Release.ps1 makes README.html from README.md, so only README.md is kept here.
+README.html
+
+# Python and PowerShell leftovers.
+__pycache__/
+*.pyc
+Microsoft/

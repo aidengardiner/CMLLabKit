@@ -1,0 +1,4 @@
+# Let Git pick line endings for text files, but batch files must keep Windows
+# line endings: cmd.exe can misread labels and goto in files with Unix ones.
+* text=auto
+*.cmd text eol=crlf
