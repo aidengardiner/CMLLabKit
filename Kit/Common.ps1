@@ -1,5 +1,16 @@
-# Shared by New-CmlLab.ps1, Build-CmlLab.ps1 and Remove-CmlLab.ps1.
+# Shared by New-CmlLab.ps1, Build-CmlLab.ps1, Show-CmlLab.ps1 and Remove-CmlLab.ps1.
 # Dot-source it:  . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+
+# The kit is written and tested for Windows PowerShell 5.1, which comes with
+# Windows. PowerShell 7 behaves differently in places (Show-CmlLab couldn't
+# accept CML's own certificate, and files are written in another encoding), so
+# stop before anything happens. An exit here would only end this file, not the
+# script that loaded it, so each script checks $KitWrongPowerShell and exits.
+$KitWrongPowerShell = $PSVersionTable.PSVersion.Major -ge 6
+if ($KitWrongPowerShell) {
+    Write-Host 'Please run this in Windows PowerShell, not PowerShell 7.'
+    Write-Host 'Open Windows PowerShell from the Start menu, or type powershell and press Enter, then run the script again.'
+}
 
 function Write-Step($text) { Write-Host ''; Write-Host "== $text" }
 function Write-Info($text) { Write-Host "   $text" }

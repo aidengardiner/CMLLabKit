@@ -27,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # progress bars make downloads very slow in PowerShell 5.1
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
 
 # ------------------------------------------------------------------ settings
 $KitRoot       = $PSScriptRoot

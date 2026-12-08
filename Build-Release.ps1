@@ -36,6 +36,14 @@ try {
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item $src $dst
     }
+    # Ship an empty media folder, so the CML zips can go there before the first run.
+    # A zip can't hold an empty folder, so it carries a short note instead.
+    New-Item -ItemType Directory -Force (Join-Path $stage 'media') | Out-Null
+    Set-Content -Encoding ascii (Join-Path $stage 'media\Put the CML zips here.txt') @(
+        'Put the two CML-Free zips from Cisco in this folder, still zipped:'
+        'the upgrade package (its name ends in pkg.zip) and the reference platform ISO zip.'
+        'Or leave them in your Downloads folder: New-CmlLab.ps1 looks there too.'
+    )
     $e = $null
     foreach ($ps in Get-ChildItem $stage -Filter *.ps1 -Recurse) {
         [void][Management.Automation.Language.Parser]::ParseFile($ps.FullName, [ref]$null, [ref]$e)
@@ -45,4 +53,4 @@ try {
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
-Write-Host "Release: $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KB, $($files.Count) files)"
+Write-Host "Release: $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KB, $($files.Count + 1) files)"

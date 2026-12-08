@@ -24,6 +24,7 @@ param([switch]$IncludeDownloads)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
+if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
 $KitRoot = $PSScriptRoot
 $P = Get-LabPaths $KitRoot
 

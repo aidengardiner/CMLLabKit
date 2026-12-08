@@ -60,6 +60,7 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 - VMware Workstation Pro 17 or newer.
 - Python 3.8 or newer.
 - Git for Windows, optional, for checking Cisco's signatures.
+- Windows PowerShell, which comes with Windows. The scripts don't run in the separate PowerShell 7: if you start one there, it says so and stops.
 
 Cisco's own requirements for CML are on its [system requirements page](https://developer.cisco.com/docs/modeling-labs/system-requirements/). It's worth a look if your PC is on the small side.
 
@@ -98,7 +99,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Python 3.8 or newer** from <https://www.python.org/downloads/>. Tick **Add python.exe to PATH** on the first screen of the installer.
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.0.zip**.
+3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.1.zip**.
 
 ## Step 2 - Install the kit
 
@@ -112,13 +113,16 @@ Or right-click the zip, choose **Properties**, tick **Unblock**, and press **OK*
 
 2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**.
 
-The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this readme (**README.html**), the **LICENSE** file, and one sub-folder named **Kit**. The Kit folder holds the code the scripts share, the settings template, the Hyper-V switch scripts and the version number. You only need to open it to switch Hyper-V off or on.
+The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this readme (**README.html**), the **LICENSE** file, and two sub-folders:
+
+- **media**, which is empty apart from a short note. You can put the two CML zips here now if you like (see step 3).
+- **Kit**, which holds the code the scripts share, the settings template, the Hyper-V switch scripts and the version number. You only need to open it to switch Hyper-V off or on.
 
 >**Note:** Like MSLab, the kit keeps everything in its own folder: your settings, about 4 GB of downloads, and by default the VM too. That's why it needs space, and why it mustn't be in OneDrive, which would try to upload all of it. The scripts check, and stop if the kit is inside OneDrive. If you want a second CML lab, unzip a second copy of the kit.
 
 ## Step 3 - Prepare the lab
 
-1\. Open PowerShell and go to the kit folder. It doesn't need to be an administrator window.
+1\. Open Windows PowerShell and go to the kit folder. It doesn't need to be an administrator window.
 
 ```powershell
 cd C:\CMLLabKit
@@ -135,12 +139,12 @@ cd C:\CMLLabKit
 The script works through five numbered steps and says what it's doing as it goes:
 
 1. Checks VMware Workstation, Python and the Windows SSH tools are installed, and whether Hyper-V is on (see below).
-2. Creates the **media**, **ubuntu** and **build** folders, and a settings file called **LabConfig.ps1**.
+2. Creates the **ubuntu** and **build** folders (and **media**, if it's missing), and a settings file called **LabConfig.ps1**.
 3. Downloads the install scripts from Cisco's cloud-cml project on GitHub.
 4. Downloads the Ubuntu 24.04 server image (about 560 MB) and checks it isn't damaged.
 5. Looks for the two CML zips, unzips them and checks Cisco's signatures.
 
-For the CML zips, it looks in the kit's **media** folder first (for example **C:\CMLLabKit\media**), and then in your **Downloads** folder. So you can either leave them in Downloads, or, if you'd rather keep things tidy, copy them into the media folder and run the script again.
+For the CML zips, it looks in the kit's **media** folder first (for example **C:\CMLLabKit\media**), and then in your **Downloads** folder. So you can either leave them in Downloads, or, if you'd rather keep things tidy, move them into the media folder before you run the script. If the script has already stopped because it couldn't find them, put them in either place and run it again.
 
 Once the zips are unzipped and Cisco's signatures have passed, the zips aren't needed any more, so the script offers to delete them (about 3 GB). Type **Y** to delete them, or anything else to keep them. It only offers this when the signature check has actually run, so if it was skipped, the zips are always kept.
 
