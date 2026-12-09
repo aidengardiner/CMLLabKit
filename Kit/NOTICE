@@ -1,7 +1,11 @@
 CML Lab Kit for VMware Workstation
 Copyright 2026 Aiden Gardiner
 
-This product is not made or supported by Cisco. Cisco Modeling Labs (CML)
-is Cisco's software, downloaded separately under Cisco's own licence terms.
+This kit is an independent project, not affiliated with or endorsed by Cisco.
+Cisco Modeling Labs (CML) is Cisco's software, downloaded separately under
+Cisco's own licence terms.
+
 The install scripts the kit downloads come from Cisco's cloud-cml project
 (https://github.com/CiscoDevNet/cloud-cml), under the Apache License 2.0.
+
+Cisco and Cisco Modeling Labs (CML) are trademarks of Cisco Systems, Inc.

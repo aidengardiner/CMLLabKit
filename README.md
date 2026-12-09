@@ -29,7 +29,7 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 
 ## Notes
 
-**Not a Cisco product:** This kit isn't made or supported by Cisco. You download CML-Free from Cisco yourself, with your own free Cisco account, and its licence terms are between you and Cisco.
+**Not a Cisco product:** This kit is an independent project, not affiliated with or endorsed by Cisco. You download CML-Free from Cisco yourself, with your own free Cisco account, and its licence terms are between you and Cisco. Cisco and Cisco Modeling Labs (CML) are trademarks of Cisco Systems, Inc.
 
 **Hyper-V:** CML runs its routers and switches as virtual machines inside its own VM. VMware can only do that while Windows' own hypervisor (Hyper-V) is switched off, so you'll be restarting your PC to switch between CML and anything that needs Hyper-V, like WSL 2, Docker or Windows Sandbox. The kit includes two small scripts that make that switch for you.
 
