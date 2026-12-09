@@ -88,6 +88,7 @@ $start = Get-Date
 $lastNote = 0
 $ip = $null
 $ready = $false
+$serialLog = Join-Path (Split-Path $vmx) 'serial.log'
 while (-not $ready) {
     $mins = [int][Math]::Floor(((Get-Date) - $start).TotalMinutes)
     if ($mins -ge $limit) { break }
@@ -96,9 +97,29 @@ while (-not $ready) {
         Invoke-DoneSound
         return
     }
-    $out = & $vmrun -T ws getGuestIPAddress $vmx 2>$null | Select-Object -First 1
-    if ("$out" -match '^\d+\.\d+\.\d+\.\d+$' -and "$out" -ne '0.0.0.0') {
-        $ip = "$out"
+    # A failed install never recovers, so say so now rather than after 30
+    # minutes. Both lines come from the install inside the VM: the first from
+    # the kit's own step (Kit\make_vm_config.py), the second from its last step.
+    $serial = if (Test-Path -LiteralPath $serialLog) { Get-Content -LiteralPath $serialLog -Raw -ErrorAction SilentlyContinue } else { '' }
+    if ($serial -match 'not found in shared folder') {
+        Write-Host ''
+        Write-Host 'The install has failed: the VM couldn''t reach the CML files in its shared folder.'
+        Write-Host 'That happens when the VM is started from Workstation before its shared folder is allowed.'
+        Write-Host 'Shut the VM down, run .\Remove-CmlLab.ps1, then .\Build-CmlLab.ps1, and allow the shared folder before starting it (step 7 in the README).'
+        Invoke-DoneSound
+        return
+    }
+    if ($serial -match 'CML provisioning failed') {
+        Write-Host ''
+        Write-Host 'The install has failed inside the VM, so CML won''t start.'
+        Write-Host 'serial.log in the VM''s folder says why: look a little above the line "CML provisioning failed".'
+        Write-Host 'If it was a download problem, building again usually works: shut the VM down, run .\Remove-CmlLab.ps1, then .\Build-CmlLab.ps1.'
+        Invoke-DoneSound
+        return
+    }
+    $out = Get-VmIp $vmrun $vmx
+    if ($out) {
+        $ip = $out
         $json = curl.exe -sk --max-time 5 "https://$ip/api/v0/system_information" 2>$null
         if ("$json" -match '"ready"\s*:\s*true') { $ready = $true; break }
     }

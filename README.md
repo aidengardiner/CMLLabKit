@@ -1,6 +1,6 @@
 # CML Lab Kit for VMware Workstation
 
-This kit builds a working copy of **Cisco Modeling Labs Free (CML-Free)** as a virtual machine in **VMware Workstation** on Windows. You never have to look at the VM's own screen: you run two scripts, wait, and then use CML from your web browser like any other website.
+This kit builds a working copy of **Cisco Modeling Labs Free (CML-Free)** as a virtual machine in **VMware Workstation** on Windows. You never have to look at the VM's own screen: you run three scripts, wait, and then use CML from your web browser like any other website.
 
 CML's own installer is a text-mode wizard on the VM's console, which is slow to work through and can't be read with a screen reader. Cisco's [cloud-cml](https://github.com/CiscoDevNet/cloud-cml) project already knows how to install CML with no wizard at all, for AWS and Azure, so this kit borrows those scripts and points them at a VM on your own PC instead.
 
@@ -37,7 +37,7 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 
 **Nothing happens until you ask:** Preparing a lab and building the VM are separate scripts, so you always get a chance to check the settings before anything is built.
 
-**Tested on:** Windows 11 with VMware Workstation Pro 17.5.2 and 26H1 Update 1, and CML-Free 2.11.0. Older versions of Workstation may work, but haven't been tried.
+**Tested on:** Windows 11 with VMware Workstation Pro 17.5.2 and 26H1 Update 1, and CML-Free 2.11.0. Older versions of Workstation 17 may work, but haven't been tried.
 
 ## What you need
 
@@ -45,8 +45,8 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 
 - Windows 10 or 11, 64-bit. The kit has only been tested on Windows 11.
 - A processor with at least 4 cores, with virtualisation turned on in the PC's BIOS or UEFI settings. Most PCs have it on already. If it's off, Workstation says so when the VM starts. Cisco only fully supports CML on Intel processors. AMD processors usually work, but some node types may not.
-- 16 GB of memory or more. The VM uses 12 GB by default, and Windows needs the rest. With less, you can set the VM as low as 8 GB in step 4.
-- About 4 GB of disk space for the downloads, plus room for the VM. The VM's disk only takes the space it actually uses, but it can grow up to 100 GB by default.
+- 16 GB of memory or more. The VM uses 12 GB by default, and the kit always leaves at least 4 GB for Windows. With 12 GB, you can set the VM as low as 8 GB in step 4. Less than 12 GB isn't enough.
+- About 7 GB of disk space for the downloads while the kit prepares, dropping to about 4 GB if you let it delete Cisco's zips afterwards (see step 3). Plus room for the VM. The VM's disk only takes the space it actually uses, but it can grow up to 100 GB by default.
 - An administrator account, for switching Hyper-V off. Nothing else needs administrator rights.
 - An internet connection.
 
@@ -60,13 +60,14 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 - VMware Workstation Pro 17 or newer.
 - Python 3.8 or newer.
 - Git for Windows, optional, for checking Cisco's signatures.
+- The Windows OpenSSH Client, which comes with Windows and is usually on already.
 - Windows PowerShell, which comes with Windows. The scripts don't run in the separate PowerShell 7: if you start one there, it says so and stops.
 
 Cisco's own requirements for CML are on its [system requirements page](https://developer.cisco.com/docs/modeling-labs/system-requirements/). It's worth a look if your PC is on the small side.
 
 ## Setup overview
 
-Shorthand, there are seven steps:
+In short, there are seven steps:
 
 1. Download CML-Free from Cisco, and the kit.
 2. Install the kit, which just means unzipping it.
@@ -74,7 +75,7 @@ Shorthand, there are seven steps:
 4. Check the lab's settings.
 5. Build the VM with the second script.
 6. Turn off Hyper-V, if the first script didn't, and restart.
-7. Start the VM, wait about seven minutes, and log in to CML.
+7. Start the VM, and run the third script, which waits the seven or so minutes CML takes to install. Then log in to CML.
 
 The rest of this page goes through each step in detail.
 
@@ -91,15 +92,16 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 
 >**Note:** You don't need the OVA, which Cisco's page also offers. The kit builds its own VM, then installs CML into it from the upgrade package.
 
->**Note:** Don't unzip them. The kit unzips them itself and checks Cisco's digital signatures on them. You'll tell it where they are in step 3.
+>**Note:** Don't unzip them. The kit unzips them itself and, if Git for Windows is installed (see below), checks Cisco's digital signatures on them. You'll tell it where they are in step 3.
 
 2\. If you don't have them already, install:
 
 - **VMware Workstation Pro.** It's been free since late 2024. You'll need a Broadcom account to download it.
 - **Python 3.8 or newer** from <https://www.python.org/downloads/>. Tick **Add python.exe to PATH** on the first screen of the installer.
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
+- **The OpenSSH Client**, if it isn't on already. It comes with Windows, but has to be turned on in Windows' **Optional features** settings. The kit checks in step 3, and tells you if it's missing.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.2.zip**.
+3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.3.zip**.
 
 ## Step 2 - Install the kit
 
@@ -113,12 +115,12 @@ Or right-click the zip, choose **Properties**, tick **Unblock**, and press **OK*
 
 2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**.
 
-The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this readme (**README.html**), the **LICENSE** file, and two sub-folders:
+The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this README (**README.html**), the **LICENSE** file, and two sub-folders:
 
 - **media**, which is empty apart from a short note. You can put the two CML zips here now if you like (see step 3).
 - **Kit**, which holds the code the scripts share, the settings template, the Hyper-V switch scripts and the version number. You only need to open it to switch Hyper-V off or on.
 
->**Note:** Like MSLab, the kit keeps everything in its own folder: your settings, about 4 GB of downloads, and by default the VM too. That's why it needs space, and why it mustn't be in OneDrive, which would try to upload all of it. The scripts check, and stop if the kit is inside OneDrive. If you want a second CML lab, unzip a second copy of the kit.
+>**Note:** Like MSLab, the kit keeps everything in its own folder: your settings, 4 to 7 GB of downloads, and by default the VM too. That's why it needs space, and why it mustn't be in OneDrive, which would try to upload all of it. The scripts check, and stop if the kit is inside OneDrive. If you want a second CML lab, unzip a second copy of the kit.
 
 ## Step 3 - Prepare the lab
 
@@ -138,7 +140,7 @@ cd C:\CMLLabKit
 
 The script works through five numbered steps and says what it's doing as it goes:
 
-1. Checks VMware Workstation, Python and the Windows SSH tools are installed, and whether Hyper-V is on (see below).
+1. Checks VMware Workstation, Python and the OpenSSH Client are installed, and whether Hyper-V is on (see below).
 2. Creates the **ubuntu** and **build** folders (and **media**, if it's missing), and a settings file called **LabConfig.ps1**.
 3. Downloads the install scripts from Cisco's cloud-cml project on GitHub.
 4. Downloads the Ubuntu 24.04 server image (about 560 MB) and checks it isn't damaged.
@@ -169,11 +171,11 @@ Open **LabConfig.ps1** in the kit folder with Notepad. It starts with sensible d
 | Hostname | cml-controller | The VM's network name |
 | AdminUser | admin | Your user name on CML's web page |
 | SysadminUser | sysadmin | The user name for the server underneath CML |
-| SshPublicKey | (empty) | See [Using your own SSH key](#using-your-own-ssh-key) |
+| SshPublicKey | (empty) | Empty means the kit makes a key for you. See [Using your own SSH key](#using-your-own-ssh-key) |
 | TimeZone | (empty) | The server's time zone, as a name like **Europe/London**. Empty means the same as your PC |
 | KeyboardLayout | (empty) | The keyboard layout on the VM's own screen, as a name like **gb** or **us**. Empty means the same as your PC |
-| LicenseToken | '' | For paid editions of CML only; leave it empty for CML-Free. A registration token from Cisco's Smart Software Manager. Untested: see [Applying a licence](#applying-a-licence) |
-| LicenseType | 'CML_Personal' | Which paid edition the token is for: 'CML_Personal', 'CML_Personal40', 'CML_Enterprise' or 'CML_Education'. Ignored without a token |
+| LicenseToken | (empty) | For paid editions of CML only; leave it empty for CML-Free. A registration token from Cisco's Smart Software Manager. Untested: see [Applying a licence](#applying-a-licence) |
+| LicenseType | CML_Personal | Which paid edition the token is for: **CML_Personal**, **CML_Personal40**, **CML_Enterprise** or **CML_Education**. Ignored without a token |
 | LicenseNodes | 0 | Extra node licences beyond those included, for CML_Enterprise and CML_Education only |
 | EnablePatty | $true | PATty lets you reach lab devices' consoles through ports on the CML server |
 | StartAfterBuild | $false | Start the VM as soon as it's built, if Hyper-V is off. Leave this off for now: the shared folder has to be allowed in Workstation before the first start (see step 7) |
@@ -200,7 +202,7 @@ The build script won't run until the kit has been prepared; it tells you to run 
 
 If you switched Hyper-V off when New-CmlLab.ps1 asked, just restart Windows now, if you haven't already. Both scripts remind you if a restart is still needed.
 
-Otherwise, open the kit's **Kit** folder and run **Switch to CML mode.cmd**. Approve the Windows prompt asking for permission, read what it says, and press any key. Your PC restarts with Hyper-V off. If you'd rather not restart then, close the window instead of pressing a key, and restart later.
+Otherwise, open the kit's **Kit** folder and run **Switch to CML mode.cmd**. It changes two Windows settings: it turns off Hyper-V, and virtualisation-based security (VBS), which can keep Hyper-V running. Turning VBS off weakens some of Windows' protections; see [Security](#security). Approve the Windows prompt asking for permission, read what it says, and press any key. Your PC restarts with Hyper-V off. If you'd rather not restart then, close the window instead of pressing a key, and restart later.
 
 When you want Hyper-V back, run **Switch to Hyper-V mode.cmd** the same way. It puts both settings back exactly as they were before you first switched to CML mode. Switch to CML mode saves them in **C:\ProgramData\CMLLabKit\hyperv-before.txt** for this.
 
@@ -210,7 +212,7 @@ When you want Hyper-V back, run **Switch to Hyper-V mode.cmd** the same way. It 
 
 ## Step 7 - Start the VM and log in
 
-1\. In Workstation, choose **File > Open** and pick **CML.vmx** in the kit's **vm\CML** folder (or in your VMFolder). Don't start it yet.
+1\. In Workstation, choose **File > Open** and pick the VM's .vmx file. It's named after VMName, so with the default settings it's **CML.vmx** in the kit's **vm\CML** folder. If you set VMFolder, it's in a folder named after VMName inside that. Don't start it yet.
 
 2\. Allow the VM's shared folder. Choose **VM > Settings**, go to the **Options** tab, select **Shared Folders**, choose **Always enabled**, make sure **cmlmedia** is ticked, and press **OK**.
 
@@ -228,7 +230,7 @@ On its first start, the VM installs updates and then CML, and restarts itself on
 
 5\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site.
 
-6\. Log in with the user name **admin** and the password from **credentials\initial-credentials.txt** in the kit folder (the **app_pass** line). Change it once you're in.
+6\. Log in with the user name **admin** (or what you set in AdminUser) and the password from **credentials\initial-credentials.txt** in the kit folder (the **app_pass** line). Change it once you're in.
 
 >**Note:** The **credentials** folder holds this VM's setup passwords and SSH key, and only your Windows account can open it. Don't copy or share the kit folder while a VM exists; run Remove-CmlLab.ps1 first, which deletes the credentials folder.
 
@@ -242,7 +244,7 @@ The build copies the images from your reference platform ISO onto the VM's disk.
 
 3\. Put the ISO in the VM's CD/DVD drive. Choose **VM > Settings**, select **CD/DVD**, choose **Use ISO image file**, pick the ISO, tick **Connected**, and press **OK**.
 
-4\. In your web browser, go to the address Show-CmlLab.ps1 gives you, with **:9090** added on the end, for example https://192.168.129.130:9090. This is the Cockpit page. Log in as **sysadmin** with the **sys_pass** password from **credentials\initial-credentials.txt**.
+4\. In your web browser, go to the address Show-CmlLab.ps1 gives you, with **:9090** added on the end, for example https://192.168.129.130:9090. This is the Cockpit page. Log in as **sysadmin** (or what you set in SysadminUser) with the **sys_pass** password from **credentials\initial-credentials.txt**.
 
 5\. Choose **CML2**, and under **Maintenance** expand **Copy Refplat ISO**, then press the copy button. Keep the page open until it finishes. If the page loses its connection part-way through, run the copy again.
 
@@ -254,7 +256,7 @@ CML-Free doesn't need a licence, so most people can skip this. If you use a paid
 
 **By hand (works any time):**
 
-1\. Log in to CML's web page as **admin**, and choose **Tools > Licensing**.
+1\. Log in to CML's web page as **admin** (or your AdminUser), and choose **Tools > Licensing**.
 
 2\. Press **Register**, paste the token, and press **Register** again. After a minute or so it should show **Registered** and **Authorized**.
 
@@ -280,7 +282,7 @@ Everything else only takes effect when the VM is first built. To change those, r
 
 ## Using your own SSH key
 
-You can log in to the server underneath CML over SSH, as the sysadmin user on port 1122. By default the kit makes a key pair for this in the kit's **credentials** folder. Because it isn't in your usual **.ssh** folder, tell ssh where it is. In the kit folder:
+You can log in to the server underneath CML over SSH, as the sysadmin user (or your SysadminUser) on port 1122. By default the kit makes a key pair for this in the kit's **credentials** folder. Because it isn't in your usual **.ssh** folder, tell ssh where it is. In the kit folder:
 
 ```powershell
 ssh -i .\credentials\cmllabkit_ed25519 -p 1122 sysadmin@<IP address>
@@ -312,11 +314,11 @@ The script says what it's about to delete and asks you to type **Y**. Anything e
 
 If you deleted the VM in Workstation instead (**Delete from Disk**), run the script anyway. It tidies up what Workstation leaves behind, so you can build again.
 
-By default it removes the VM (shutting it down first if needed) and the **credentials** folder with its setup passwords and SSH key. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
+It always removes the VM (shutting it down first if needed), the **credentials** folder with its setup passwords and SSH key, and the VM's entries in your SSH known-hosts file. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
 
-To delete the downloads as well, run `.\Remove-CmlLab.ps1 -IncludeDownloads`. That removes the **media**, **ubuntu** and **build** folders and setup.log, including any Cisco zips you copied into media. The scripts and LabConfig.ps1 are always kept, so the kit is back to how it was after you unzipped it, plus your settings.
+To delete the downloads as well, run `.\Remove-CmlLab.ps1 -IncludeDownloads`. That removes the **media**, **ubuntu** and **build** folders and setup.log, including any Cisco zips you copied into media. The scripts and LabConfig.ps1 are always kept, so the kit is back to how it was after you unzipped it, plus your settings, except that the media folder is gone too. New-CmlLab.ps1 makes a new one when you next run it.
 
-It only ever deletes the VM's own folder, even if VMFolder points at a folder you share with other VMs. It never changes the Hyper-V setting, and it never touches your own SSH keys.
+It only ever deletes the VM's own folder, even if VMFolder points at a folder you share with other VMs, and only a VM this kit built. If LabConfig.ps1 names a VM the kit didn't build, the script says so and leaves it alone. It never changes the Hyper-V setting, and it never touches your own SSH keys.
 
 ## Upgrading CML
 
@@ -333,6 +335,10 @@ If the kit finds more than one CML package or ISO, it stops and asks you to keep
 
 **The VM won't start, and Workstation says something about Hyper-V or "Virtualized Intel VT-x/EPT".** Hyper-V is still on. Run **Switch to CML mode.cmd** from the Kit folder and restart. If it's still a problem after that, Windows' virtualisation-based security may be keeping Hyper-V running; the switch script turns that off too, but some PCs have it forced on by a company policy.
 
+**Show-CmlLab.ps1 says the install has failed.** It watches the install's log, and stops as soon as the install gives up, rather than waiting. If it says the VM couldn't reach the CML files, the shared folder wasn't allowed before the VM started (see step 7). Otherwise, the log says why; a download problem on Ubuntu's side usually goes away if you build again. Either way, remove the lab and build it again.
+
+**Build-CmlLab.ps1 says the last build didn't finish.** An earlier build stopped part-way, so the VM was never given its install instructions. Run **Remove-CmlLab.ps1**, then build again.
+
 **CML never seems to finish installing.** The VM writes its install progress to **serial.log** next to its .vmx file, which you can open in Notepad even while the VM's running. A normal first start takes about seven minutes. Near the end you'll see "CML-Free has no licence to apply", and the VM restarts itself. CML is ready about a minute after that restart.
 
 **serial.log has red FAILED lines.** While CML installs, a few of its services (such as the RPC firewall guard, rpcbind, the NFS services and the Docker shim) try to start before the install has finished setting them up, and the log shows FAILED or DEPEND for them. That's expected, and the install carries on. They start properly after the restart.
@@ -341,7 +347,7 @@ If the kit finds more than one CML package or ISO, it stops and asks you to keep
 
 ## What's in the kit folder
 
-Once you've run the scripts, the kit folder has these alongside the scripts, the readme, LICENSE and the Kit folder:
+Once you've run the scripts, the kit folder has these alongside the scripts, the README, LICENSE and the Kit folder:
 
 | Item | What it is |
 |---|---|
@@ -366,11 +372,12 @@ What to know:
 
 - **Change the setup passwords** once you've logged in, especially if you use **bridged** networking, which puts CML on your home network.
 - **CML uses its own certificate**, so your browser warns about it. That's expected for a lab on your own PC.
+- **CML mode turns off virtualisation-based security (VBS).** Windows protections that depend on it, such as Memory integrity (under Core isolation in Windows Security) and Credential Guard, stop working while the PC is in CML mode, which makes it somewhat easier to attack. Switch to Hyper-V mode puts VBS back as it was. If you don't need CML for a while, switch back.
 - **A licence token**, if you add one, is kept in LabConfig.ps1 as plain text. Treat that file like a password.
 
 ## Contributing
 
-Bug reports, fixes and ideas are welcome. See CONTRIBUTING.md for how to help.
+Bug reports, fixes and ideas are welcome. See the [contributing guide](https://github.com/aidengardiner/CMLLabKit/blob/main/CONTRIBUTING.md) on GitHub for how to help.
 
 ## Licence
 
@@ -380,6 +387,6 @@ Copyright 2026 Aiden Gardiner. The kit is under the Apache License 2.0; see the 
 
 The install scripts that do the real work inside the VM come from Cisco's [cloud-cml](https://github.com/CiscoDevNet/cloud-cml) project (Apache 2.0 licence). The preparation script downloads them from GitHub; they aren't included in the kit.
 
-The layout of this kit, and of this readme, owes a lot to Johan Arwidmark's [Hydration Kit](https://github.com/DeploymentResearch/HydrationKitWS2025) and Microsoft's [MSLab](https://github.com/microsoft/MSLab). The settings file, the cleanup script and splitting preparation from building are all ideas from those two.
+The layout of this kit, and of this README, owes a lot to Johan Arwidmark's [Hydration Kit](https://github.com/DeploymentResearch/HydrationKitWS2025) and Microsoft's [MSLab](https://github.com/microsoft/MSLab). The settings file, the cleanup script and splitting preparation from building are all ideas from those two.
 
 The one setting that took the longest to find: CML on Workstation needs **tools.guestlib.enableHostInfo = "TRUE"** in the VM's settings, or it never reports that it's ready. The kit sets it for you.

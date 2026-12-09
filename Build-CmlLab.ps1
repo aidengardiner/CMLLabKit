@@ -94,6 +94,16 @@ try {
     # An existing VM is never rebuilt: everything except CPUs, memory and network
     # was baked in at its first boot, so changing it needs a remove and rebuild.
     if (Test-Path $Vmx) {
+        # Only touch a VM this kit built, and only one whose build finished
+        # (see Test-KitVm and Test-VmFinished in Kit\Common.ps1).
+        if (-not (Test-KitVm $P $Vmx)) {
+            throw ("There's already a VM called '$($Cfg.VMName)' where LabConfig.ps1 says this kit's VM goes, and this kit didn't build it, so it was left alone.`n" +
+                "   Pick another VMName or VMFolder in LabConfig.ps1.")
+        }
+        if (-not (Test-VmFinished $Vmx)) {
+            throw ("The last build of '$($Cfg.VMName)' didn't finish, so the VM isn't set up to install CML.`n" +
+                "   Run .\Remove-CmlLab.ps1, then run this again.")
+        }
         if ((& $vmrun -T ws list) -contains $Vmx) {
             Write-Info "The VM '$($Cfg.VMName)' already exists and is running, so it was left alone."
             Write-Info 'To apply CPU, memory or network changes, shut it down and run this again.'

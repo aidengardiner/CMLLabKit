@@ -152,11 +152,34 @@ try {
 
     $ovas = @(Get-ChildItem $P.Ubuntu -Filter *.ova -File)
     if ($ovas.Count -gt 1) { throw "There's more than one .ova in the ubuntu folder ($($ovas.Name -join ', ')). Keep one and run this again." }
+    # Each image's checksum is recorded beside it once checked, so an older
+    # release can still be told apart from a damaged or replaced file after
+    # Ubuntu's list has moved on.
     if ($ovas.Count -eq 1) {
+        $record = "$($ovas[0].FullName).verified"
         $hash = (Get-FileHash $ovas[0].FullName -Algorithm SHA256).Hash.ToLower()
-        if ($hash -eq $expected) { Write-Info 'The Ubuntu image is already here and up to date.' }
-        else { Write-Info 'The Ubuntu image here is an older release. Using it anyway; delete it from the ubuntu folder to download the current one.' }
-    } else {
+        $recorded = if (Test-Path -LiteralPath $record) { (Get-Content -LiteralPath $record -Raw).Trim().ToLower() } else { '' }
+        if ($hash -eq $expected) {
+            Set-Content -Encoding ascii -LiteralPath $record $hash
+            Write-Info 'The Ubuntu image is already here and up to date.'
+        } elseif ($recorded -and $hash -eq $recorded) {
+            Write-Info 'The Ubuntu image here is an older release, checked when it was downloaded. Using it anyway; delete it from the ubuntu folder to download the current one.'
+        } else {
+            # Not today's image, and not the one that was checked: it may be
+            # damaged or replaced (or be from 0.1.2, which kept no record), so
+            # it's never used. It's only deleted if you say so.
+            Write-Info 'The Ubuntu image here can''t be checked: it matches neither today''s checksum nor one the kit recorded when it downloaded an image.'
+            $answer = Read-Host '   Type Y to delete it and download the current one (about 560 MB), or anything else to stop'
+            if ($answer -notmatch '^\s*y(es)?\s*$') {
+                throw 'Stopped, and the Ubuntu image was kept. It won''t be used: delete it from the ubuntu folder, or run this again and type Y.'
+            }
+            Remove-Item -LiteralPath $ovas[0].FullName -Force
+            Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue
+            Write-Info 'Deleted.'
+            $ovas = @()
+        }
+    }
+    if ($ovas.Count -eq 0) {
         $part = Join-Path $P.Ubuntu "$UbuntuOva.part"
         Write-Info 'Downloading about 560 MB from cloud-images.ubuntu.com. This can take a few minutes...'
         & curl.exe -L --fail --retry 3 -sS -o $part "$UbuntuBase/$UbuntuOva"
@@ -164,6 +187,7 @@ try {
         $hash = (Get-FileHash $part -Algorithm SHA256).Hash.ToLower()
         if ($hash -ne $expected) { Remove-Item $part; throw 'The Ubuntu download was damaged (checksum mismatch) and has been deleted. Run this again to retry.' }
         Move-Item $part (Join-Path $P.Ubuntu $UbuntuOva)
+        Set-Content -Encoding ascii -LiteralPath (Join-Path $P.Ubuntu "$UbuntuOva.verified") $hash
         Write-Info 'Downloaded and checksum verified.'
     }
 

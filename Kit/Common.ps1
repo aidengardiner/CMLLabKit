@@ -114,6 +114,41 @@ function Get-LabPaths($KitRoot) {
     $p
 }
 
+# Whether a .vmx has a setting, by name (VMware ignores case in names).
+function Test-VmxKey($Vmx, $Key) {
+    [bool](Select-String -LiteralPath $Vmx -Pattern ('^\s*' + [regex]::Escape($Key) + '\s*=') -Quiet)
+}
+
+# Whether this kit built the VM, so it's safe to change or delete. Either the
+# .vmx carries the kit's marker (make_vm_config.py writes it, from 0.1.3), or
+# it's the VM Build-CmlLab.ps1 recorded straight after importing it. A folder
+# and .vmx with the same name isn't enough: Workstation lays out every VM so.
+function Test-KitVm($P, $Vmx) {
+    if (Test-VmxKey $Vmx 'guestinfo.cmllabkit') { return $true }
+    if (Test-Path $P.BuiltVm) {
+        $recorded = (Get-Content $P.BuiltVm -Raw).Trim()
+        if ($recorded -and (Test-Path -LiteralPath $recorded) -and
+            (Resolve-Path -LiteralPath $recorded).Path -eq (Resolve-Path -LiteralPath $Vmx).Path) { return $true }
+    }
+    $false
+}
+
+# Whether the build finished. The first-boot settings are the last thing the
+# build writes, all at once, so a .vmx without them is from a build that failed
+# part-way: it would start as plain Ubuntu, with nothing to install CML.
+function Test-VmFinished($Vmx) { Test-VmxKey $Vmx 'guestinfo.userdata' }
+
+# The VM's IP address, or $null. getGuestIPAddress is the usual way, but on a
+# VM started with vmrun it can wrongly say VMware Tools aren't running once the
+# VM has restarted itself; the address the tools publish still works then.
+function Get-VmIp($Vmrun, $Vmx) {
+    foreach ($try in @(@('getGuestIPAddress', $Vmx), @('readVariable', $Vmx, 'guestVar', 'ip'))) {
+        $out = & $Vmrun -T ws @try 2>$null | Select-Object -First 1
+        if ("$out" -match '^\d+\.\d+\.\d+\.\d+$' -and "$out" -ne '0.0.0.0') { return "$out" }
+    }
+    $null
+}
+
 # Creates the credentials folder so that only the current user can open it.
 # Files made inside inherit that, which Windows' ssh also insists on for keys.
 function New-CredentialsFolder($Path) {

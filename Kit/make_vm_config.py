@@ -24,6 +24,8 @@ BASE = Path(__file__).resolve().parent.parent
 REPO = BASE / "build" / "cloud-cml-data"  # Cisco's cloud-cml scripts, see SOURCE.txt
 SETTINGS_FILE = BASE / "build" / "settings.json"
 MEDIA = BASE / "media"
+# The kit's version, written into the VM's marker setting (see vmx_settings).
+KIT_VERSION = (BASE / "Kit" / "VERSION").read_text(encoding="utf-8-sig").strip() or "unknown"
 # Each kit keeps its own passwords and SSH key, in a folder only the current
 # user can open (Build-CmlLab.ps1 creates it). Remove-CmlLab.ps1 deletes it.
 CRED_DIR = BASE / "credentials"
@@ -456,7 +458,12 @@ def vmx_settings(c):
         "sharedFolder0.hostPath": str(MEDIA),
         "sharedFolder0.guestName": "cmlmedia",
         "sharedFolder0.expiration": "never",
-        # cloud-init (VMware datasource) first-boot instructions.
+        # Marks the VM as this kit's, so Remove-CmlLab.ps1 and Build-CmlLab.ps1
+        # never touch a VM they didn't build (see Test-KitVm in Common.ps1).
+        "guestinfo.cmllabkit": KIT_VERSION,
+        # cloud-init (VMware datasource) first-boot instructions. Written in the
+        # same step as the marker, and last, so their presence means the build
+        # finished (see Test-VmFinished in Common.ps1).
         "guestinfo.metadata": encode(build_meta_data()),
         "guestinfo.metadata.encoding": "gzip+base64",
         "guestinfo.userdata": encode(build_user_data(c)),

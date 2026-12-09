@@ -4,13 +4,14 @@
 
 .DESCRIPTION
     Run it from the kit folder. It says what it will delete, then asks you to
-    type Y before deleting anything. By default it removes the VM, the kit's
+    type Y before deleting anything. It always removes the VM, the kit's
     setup passwords and SSH key for it, and its known-hosts entries. It keeps
-    the downloads (Ubuntu image, CML files, Cisco's scripts) and LabConfig.ps1,
-    so Build-CmlLab.ps1 can build again without downloading anything.
+    LabConfig.ps1, and unless -IncludeDownloads is given, the downloads
+    (Ubuntu image, CML files, Cisco's scripts), so Build-CmlLab.ps1 can build
+    again without downloading anything.
     If the VM was deleted in Workstation instead, it tidies up what's left.
     Only the VM's own folder is deleted, even if VMFolder points at a folder
-    shared with other VMs. Windows' Hyper-V setting is not touched.
+    shared with other VMs, and only a VM this kit built. Windows' Hyper-V setting is not touched.
 
 .PARAMETER IncludeDownloads
     Also delete the downloads: the media, ubuntu and build folders and
@@ -55,19 +56,23 @@ $candidates += @(Get-ChildItem $P.VmDir -Directory -ErrorAction SilentlyContinue
 # Only a .vmx inside a folder of the same name, which is how the kit builds
 # them, so nothing else in a shared VM folder can be picked up.
 function Test-KitShaped($vmx) { (Split-Path (Split-Path $vmx) -Leaf) -eq (Get-VmName $vmx) }
-$vms = @($candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
+# And only a VM this kit built (see Test-KitVm in Kit\Common.ps1). Otherwise
+# pointing VMName and VMFolder at someone's other VM would offer to delete it.
+$found = @($candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
         ForEach-Object { (Resolve-Path -LiteralPath $_).Path } | Sort-Object -Unique |
         Where-Object { Test-KitShaped $_ })
+$vms = @($found | Where-Object { Test-KitVm $P $_ })
+$notOurs = @($found | Where-Object { $vms -notcontains $_ })
 
-# Leftovers of a VM deleted in Workstation rather than by this script: the
-# recorded VM's folder with its .vmx gone, or a folder in the kit's own vm
-# folder with no .vmx. Never a folder that still holds any VM.
+# Leftovers of a VM deleted in Workstation rather than by this script: only
+# the folder of the VM Build-CmlLab.ps1 recorded, with its .vmx gone. The
+# record is the proof this kit made the folder; any other folder, even in the
+# kit's own vm folder, is left alone. Never a folder that still holds a VM
+# anywhere inside it.
 $leftovers = @()
-$leftoverDirs = @()
-if ($recorded -and -not (Test-Path -LiteralPath $recorded) -and (Test-KitShaped $recorded)) { $leftoverDirs += Split-Path $recorded }
-$leftoverDirs += @(Get-ChildItem $P.VmDir -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-foreach ($d in ($leftoverDirs | Sort-Object -Unique)) {
-    if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Filter *.vmx -File -ErrorAction SilentlyContinue)) {
+if ($recorded -and -not (Test-Path -LiteralPath $recorded) -and (Test-KitShaped $recorded)) {
+    $d = Split-Path $recorded
+    if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Filter *.vmx -File -Recurse -ErrorAction SilentlyContinue)) {
         $leftovers += $d
     }
 }
@@ -93,8 +98,8 @@ foreach ($v in $vms) {
     $state = if ($isOn) { 'running; it will be shut down first' } else { 'switched off' }
     $lines += "The VM '$(Get-VmName $v)' ($state, $(Get-SizeText (Split-Path $v)))."
     if ($isOn) {
-        $ip = (& $vmrun -T ws getGuestIPAddress $v | Select-Object -First 1)
-        if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { $ips += $ip }
+        $ip = Get-VmIp $vmrun $v
+        if ($ip) { $ips += $ip }
     }
 }
 foreach ($d in $leftovers) {
@@ -135,6 +140,11 @@ if ($IncludeDownloads -and $downloads) {
 $quiet = @()
 if (Test-Path $preview) { $quiet += $preview }
 if ((Test-Path $P.BuiltVm) -and ($vms -or $leftovers -or -not ($recorded -and (Test-Path -LiteralPath $recorded)))) { $quiet += $P.BuiltVm }
+
+foreach ($n in $notOurs) {
+    Write-Host "Left alone: the VM '$(Get-VmName $n)', because this kit didn't build it. Delete it in Workstation if you meant to."
+}
+if ($notOurs) { Write-Host '' }
 
 if (-not $lines) {
     foreach ($q in $quiet) { Remove-Item -LiteralPath $q -Force }
