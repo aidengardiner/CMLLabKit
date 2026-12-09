@@ -206,6 +206,8 @@ When you want Hyper-V back, run **Switch to Hyper-V mode.cmd** the same way. It 
 
 >**Note:** If you never use Hyper-V for anything else, you only need to do this once.
 
+>**Note:** The switch scripts have only been tried in a test run so far, on a PC where Hyper-V was already off. If anything doesn't work as described, please open an issue saying what happened.
+
 ## Step 7 - Start the VM and log in
 
 1\. In Workstation, choose **File > Open** and pick **CML.vmx** in the kit's **vm\CML** folder (or in your VMFolder). Don't start it yet.
