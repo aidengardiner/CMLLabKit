@@ -99,7 +99,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Python 3.8 or newer** from <https://www.python.org/downloads/>. Tick **Add python.exe to PATH** on the first screen of the installer.
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.1.zip**.
+3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.2.zip**.
 
 ## Step 2 - Install the kit
 
@@ -327,7 +327,7 @@ If the kit finds more than one CML package or ISO, it stops and asks you to keep
 
 ## Troubleshooting
 
-**A script stopped with an error.** Read the last few lines. The scripts try to say what went wrong in plain English and what to do about it. The full record is in **setup.log** in the kit folder.
+**A script stopped with an error.** Read the last few lines: the message starts with **Error:** and says what went wrong in plain English, and what to do about it. If it also gives a script name and line number, that's something the kit didn't expect, so please report it with those details. The full record is in **setup.log** in the kit folder.
 
 **The VM won't start, and Workstation says something about Hyper-V or "Virtualized Intel VT-x/EPT".** Hyper-V is still on. Run **Switch to CML mode.cmd** from the Kit folder and restart. If it's still a problem after that, Windows' virtualisation-based security may be keeping Hyper-V running; the switch script turns that off too, but some PCs have it forced on by a company policy.
 

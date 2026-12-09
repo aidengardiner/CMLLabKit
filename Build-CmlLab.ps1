@@ -23,6 +23,7 @@ param()
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
 if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
+trap { Write-KitError $_; exit 1 }   # errors outside the main try block: one plain message (see Kit\Common.ps1)
 $KitRoot = $PSScriptRoot
 Assert-NotOneDrive $KitRoot
 $P = Get-LabPaths $KitRoot
@@ -202,7 +203,12 @@ try {
         Write-Host 'To move the kit, run .\Remove-CmlLab.ps1 first, move it, then build again.'
     }
 }
+catch {
+    Write-KitError $_   # one plain message, also saved to setup.log
+    $failed = $true
+}
 finally {
     Stop-Transcript | Out-Null
     Invoke-DoneSound   # finished or failed: time to read the screen
 }
+if ($failed) { exit 1 }   # after finally, so the log is closed and the sound has played; 1 tells a caller it failed

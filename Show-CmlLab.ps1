@@ -18,6 +18,7 @@ param()
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
 if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
+trap { Write-KitError $_; Invoke-DoneSound; exit 1 }   # any error: one plain message (see Kit\Common.ps1), then the sound, as the wait may have been long
 $P = Get-LabPaths $PSScriptRoot
 
 # ------------------------------------------------------------------ find the VM

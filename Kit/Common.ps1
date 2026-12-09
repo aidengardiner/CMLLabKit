@@ -15,6 +15,20 @@ if ($KitWrongPowerShell) {
 function Write-Step($text) { Write-Host ''; Write-Host "== $text" }
 function Write-Info($text) { Write-Host "   $text" }
 
+# Shows an error as one plain message, instead of PowerShell's usual block of
+# red detail (script line, position, category), which a screen reader reads out
+# in full. The kit's own errors are already written for people, so they're
+# shown as they are. Anything else is a surprise, so it also gets the script
+# and line number, for a bug report. Each script calls this from its catch (so
+# the message reaches setup.log) or its trap, then exits with code 1.
+function Write-KitError($err) {
+    Write-Host ''
+    Write-Host "Error: $($err.Exception.Message)"
+    if (-not $err.Exception.WasThrownFromThrowStatement -and $err.InvocationInfo.ScriptName) {
+        Write-Host "   (For a bug report: $(Split-Path -Leaf $err.InvocationInfo.ScriptName), line $($err.InvocationInfo.ScriptLineNumber).)"
+    }
+}
+
 # Plays Windows' notification sound. Screen readers often don't read text that
 # appears after a long quiet wait, so the scripts play this when they finish,
 # or need an answer, after one; it says "read the screen now". It waits for
@@ -122,7 +136,7 @@ function Get-OneDriveParent($Path) {
 function Assert-NotOneDrive($KitRoot) {
     $od = Get-OneDriveParent $KitRoot
     if ($od) {
-        throw ("The kit folder is inside OneDrive ($od).`n" +
+        throw ("The kit folder is inside OneDrive.`n" +
             "   The kit keeps about 3 GB of CML files in its own folder, and OneDrive would try to upload them all.`n" +
             "   Move the whole kit folder somewhere outside OneDrive, for example C:\CMLLabKit, then run this again from there.")
     }

@@ -25,6 +25,7 @@ param([switch]$IncludeDownloads)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
 if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
+trap { Write-KitError $_; exit 1 }   # errors outside the main try block: one plain message (see Kit\Common.ps1)
 $KitRoot = $PSScriptRoot
 $P = Get-LabPaths $KitRoot
 
@@ -194,6 +195,11 @@ try {
     Write-Host 'Done. If the VM is still listed in Workstation''s library, it''ll show as missing; remove it there.'
     Write-Host 'Hyper-V wasn''t changed. Use "Switch to Hyper-V mode.cmd" in the kit''s Kit folder if you want it back on.'
 }
+catch {
+    Write-KitError $_   # one plain message, also saved to setup.log
+    $failed = $true
+}
 finally {
     Invoke-DoneSound
 }
+if ($failed) { exit 1 }   # after finally, so the log is closed and the sound has played; 1 tells a caller it failed

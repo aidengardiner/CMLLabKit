@@ -28,6 +28,7 @@ $ProgressPreference = 'SilentlyContinue'   # progress bars make downloads very s
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
 if ($KitWrongPowerShell) { exit 1 }   # see the PowerShell version check in Kit\Common.ps1
+trap { Write-KitError $_; exit 1 }   # errors outside the main try block: one plain message (see Kit\Common.ps1)
 
 # ------------------------------------------------------------------ settings
 $KitRoot       = $PSScriptRoot
@@ -276,7 +277,12 @@ try {
     if ($hv -eq 'RestartNeeded') { Write-Host '  Restart Windows before starting the VM, to finish switching Hyper-V off.' }
     elseif ($hv -eq 'On') { Write-Host '  Hyper-V is still on: run "Switch to CML mode.cmd" in the Kit folder and restart before starting the VM.' }
 }
+catch {
+    Write-KitError $_   # one plain message, also saved to setup.log
+    $failed = $true
+}
 finally {
     Stop-Transcript | Out-Null
     Invoke-DoneSound   # finished, stopped early or failed: time to read the screen
 }
+if ($failed) { exit 1 }   # after finally, so the log is closed and the sound has played; 1 tells a caller it failed
