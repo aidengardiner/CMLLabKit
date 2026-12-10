@@ -79,7 +79,18 @@ if ($recorded -and -not (Test-Path -LiteralPath $recorded) -and (Test-KitShaped 
 
 $ws = Find-Workstation
 $vmrun = if ($ws) { Join-Path $ws 'vmrun.exe' } else { $null }
-$running = if ($vmrun) { @(& $vmrun -T ws list | Select-Object -Skip 1) } else { @() }
+# Without knowing whether a VM is running, it can't be shut down or deleted
+# safely. With no VM left to delete, there's nothing to ask Workstation, so
+# the rest (passwords, keys, a leftover folder) can still be tidied.
+$running = @()
+if ($vms) {
+    if (-not $vmrun) {
+        throw ("VMware Workstation wasn't found, so the kit can't tell whether the VM is running, and won't delete it.`n" +
+            "   Reinstall Workstation and run this again, or delete the VM's folder yourself once you're sure it isn't running.")
+    }
+    $running = Get-RunningVms $vmrun
+    if ($null -eq $running) { throw "$VmrunStuckText Then run this again." }
+}
 
 $knownHost = Join-Path $env:USERPROFILE '.ssh\known_hosts'
 # Earlier versions of the kit kept these in the user profile instead.
@@ -174,13 +185,17 @@ try {
         $vn = Get-VmName $v
         if ($running -contains $v) {
             Write-Info "Shutting down '$vn'..."
-            & $vmrun -T ws stop $v soft | Out-Null
+            # Every vmrun call has a time limit (see Invoke-Vmrun); "no answer"
+            # counts as still running, so nothing is deleted from under it.
+            $null = Invoke-Vmrun $vmrun @('stop', $v, 'soft') 120
+            function Test-StillOn { $r = Get-RunningVms $vmrun; ($null -eq $r) -or ($r -contains $v) }
             $t = 0
-            while (((& $vmrun -T ws list) -contains $v) -and $t -lt 90) { Start-Sleep 5; $t += 5 }
-            if ((& $vmrun -T ws list) -contains $v) {
+            while ((Test-StillOn) -and $t -lt 90) { Start-Sleep 5; $t += 5 }
+            if (Test-StillOn) {
                 Write-Info 'It didn''t shut down in time, so it''s being switched off.'
-                & $vmrun -T ws stop $v hard | Out-Null
+                $null = Invoke-Vmrun $vmrun @('stop', $v, 'hard') 60
                 Start-Sleep 5
+                if (Test-StillOn) { throw "Couldn't shut down '$vn'. $VmrunStuckText Then run this again." }
             }
         }
         try { Remove-Item -LiteralPath (Split-Path $v) -Recurse -Force; Write-Info "The VM '$vn' is deleted." }

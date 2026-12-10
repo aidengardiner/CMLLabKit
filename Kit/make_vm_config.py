@@ -425,6 +425,13 @@ def hardware_settings():
         "cpuid.coresPerSocket": str(cpus),  # one socket with all the cores
         "memsize": str(int(SETTINGS["MemoryGB"]) * 1024),
         "ethernet0.connectionType": SETTINGS["Network"],
+        # Starting the VM from Workstation's window otherwise asks every time
+        # whether to replace or append to the existing serial.log, and the VM
+        # waits for the answer (vmrun calls hang meanwhile). This answers it
+        # in advance: append, so earlier install and licence messages are kept.
+        # Here rather than in vmx_settings, so running Build-CmlLab.ps1 again
+        # adds it to a VM built by an earlier version too.
+        "answer.msg.serial.file.open": "Append",
     }
 
 

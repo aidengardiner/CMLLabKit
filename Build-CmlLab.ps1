@@ -104,7 +104,9 @@ try {
             throw ("The last build of '$($Cfg.VMName)' didn't finish, so the VM isn't set up to install CML.`n" +
                 "   Run .\Remove-CmlLab.ps1, then run this again.")
         }
-        if ((& $vmrun -T ws list) -contains $Vmx) {
+        $running = Get-RunningVms $vmrun   # time-limited (see Invoke-Vmrun in Kit\Common.ps1)
+        if ($null -eq $running) { throw "$VmrunStuckText Then run this again." }
+        if ($running -contains $Vmx) {
             Write-Info "The VM '$($Cfg.VMName)' already exists and is running, so it was left alone."
             Write-Info 'To apply CPU, memory or network changes, shut it down and run this again.'
         } else {

@@ -101,7 +101,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 - **The OpenSSH Client**, if it isn't on already. It comes with Windows, but has to be turned on in Windows' **Optional features** settings. The kit checks in step 3, and tells you if it's missing.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.3.zip**.
+3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.4.zip**.
 
 ## Step 2 - Install the kit
 
@@ -338,6 +338,10 @@ If the kit finds more than one CML package or ISO, it stops and asks you to keep
 **Show-CmlLab.ps1 says the install has failed.** It watches the install's log, and stops as soon as the install gives up, rather than waiting. If it says the VM couldn't reach the CML files, the shared folder wasn't allowed before the VM started (see step 7). Otherwise, the log says why; a download problem on Ubuntu's side usually goes away if you build again. Either way, remove the lab and build it again.
 
 **Build-CmlLab.ps1 says the last build didn't finish.** An earlier build stopped part-way, so the VM was never given its install instructions. Run **Remove-CmlLab.ps1**, then build again.
+
+**Workstation asks whether to replace or append to serial.log every time the VM starts.** VMs built with version 0.1.4 or later answer this by themselves. For a VM built with an earlier version, shut it down and run **Build-CmlLab.ps1** again, which adds the answer without changing anything else. Until then, choose **Append**, which keeps the earlier messages.
+
+**A script says Workstation isn't answering.** Workstation is probably waiting for an answer to a question in its window, such as the serial.log one above. Answer it: Show-CmlLab.ps1 carries on by itself, and for the other scripts, run them again.
 
 **CML never seems to finish installing.** The VM writes its install progress to **serial.log** next to its .vmx file, which you can open in Notepad even while the VM's running. A normal first start takes about seven minutes. Near the end you'll see "CML-Free has no licence to apply", and the VM restarts itself. CML is ready about a minute after that restart.
 

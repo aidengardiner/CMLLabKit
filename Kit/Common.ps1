@@ -138,13 +138,63 @@ function Test-KitVm($P, $Vmx) {
 # part-way: it would start as plain Ubuntu, with nothing to install CML.
 function Test-VmFinished($Vmx) { Test-VmxKey $Vmx 'guestinfo.userdata' }
 
+# Runs vmrun with a time limit. Returns an object with ExitCode and Lines (the
+# output), or $null if it didn't finish in time. vmrun can hang indefinitely,
+# for example while Workstation waits for an answer to a question about the
+# VM, and stays hung even after the question is answered; so a stuck call is
+# ended and the script carries on. Callers must check ExitCode: a failed call
+# is not an answer either.
+function Invoke-Vmrun($Vmrun, [string[]]$Arguments, [int]$TimeoutSec = 30) {
+    $psi = New-Object Diagnostics.ProcessStartInfo $Vmrun
+    $psi.Arguments = (@('-T', 'ws') + $Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $proc = [Diagnostics.Process]::Start($psi)
+    # Read both streams while waiting, so a full buffer can't stall vmrun.
+    $out = $proc.StandardOutput.ReadToEndAsync()
+    $null = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+        try { $proc.Kill() } catch { }
+        $script:VmrunTimedOut = $true   # for callers that only get "no answer" back, like Get-VmIp
+        return $null
+    }
+    $proc.WaitForExit()   # lets the output finish arriving
+    [pscustomobject]@{
+        ExitCode = $proc.ExitCode
+        Lines    = @($out.Result -split "`r?`n" | Where-Object { $_.Trim() })
+    }
+}
+
+# The .vmx paths of the running VMs, or $null if that isn't known for sure.
+# Anything but a clean answer counts as "not known": a timeout, a failure, or
+# output not in vmrun's usual form ("Total running VMs: N", then N paths). It
+# must never look like "nothing running", or a running VM could be changed or
+# deleted.
+function Get-RunningVms($Vmrun) {
+    $r = Invoke-Vmrun $Vmrun @('list')
+    if ($null -eq $r -or $r.ExitCode -ne 0 -or $r.Lines.Count -lt 1) { return $null }
+    if ($r.Lines[0] -match '^Total running VMs:\s*(\d+)\s*$') { $count = [int]$Matches[1] } else { return $null }
+    $vms = @($r.Lines | Select-Object -Skip 1)
+    if ($vms.Count -ne $count) { return $null }
+    # The comma keeps an empty list as an empty list: PowerShell would
+    # otherwise turn it into $null, which means "not known" here.
+    , $vms
+}
+
+# What to tell people when Workstation doesn't answer vmrun properly.
+$VmrunStuckText = 'Workstation isn''t answering. If its window is asking a question about the VM, answer it.'
+
 # The VM's IP address, or $null. getGuestIPAddress is the usual way, but on a
 # VM started with vmrun it can wrongly say VMware Tools aren't running once the
 # VM has restarted itself; the address the tools publish still works then.
 function Get-VmIp($Vmrun, $Vmx) {
     foreach ($try in @(@('getGuestIPAddress', $Vmx), @('readVariable', $Vmx, 'guestVar', 'ip'))) {
-        $out = & $Vmrun -T ws @try 2>$null | Select-Object -First 1
-        if ("$out" -match '^\d+\.\d+\.\d+\.\d+$' -and "$out" -ne '0.0.0.0') { return "$out" }
+        $r = Invoke-Vmrun $Vmrun $try 15
+        if ($null -eq $r -or $r.ExitCode -ne 0) { continue }
+        $out = "$($r.Lines | Select-Object -First 1)".Trim()
+        if ($out -match '^\d+\.\d+\.\d+\.\d+$' -and $out -ne '0.0.0.0') { return $out }
     }
     $null
 }

@@ -36,8 +36,28 @@ $ws = Find-Workstation
 if (-not $ws) { Write-Host 'VMware Workstation isn''t installed, so the VM can''t be checked.'; return }
 $vmrun = Join-Path $ws 'vmrun.exe'
 
-function Test-Running { (& $vmrun -T ws list | Select-Object -Skip 1) -contains $vmx }
-if (-not (Test-Running)) {
+# $true or $false, or $null if Workstation didn't answer (see Invoke-Vmrun).
+function Test-Running {
+    $running = Get-RunningVms $vmrun
+    if ($null -eq $running) { return $null }
+    $running -contains $vmx
+}
+# When vmrun gets no answer (see Invoke-Vmrun): said once, with the sound, as it
+# needs you to do something. Then the script keeps waiting: once the question is
+# answered, new vmrun calls work again.
+$saidStuck = $false
+function Write-StuckOnce {
+    if ($script:saidStuck) { return }
+    Write-Host $VmrunStuckText
+    Write-Host 'Still waiting.'
+    Invoke-DoneSound
+    $script:saidStuck = $true
+}
+# Only a clear "not running" stops here. No answer is said straight away, and
+# the wait below keeps trying.
+$state = Test-Running
+if ($null -eq $state) { Write-StuckOnce }
+elseif (-not $state) {
     Write-Host "The VM '$name' is switched off. Start it in Workstation, then run this again."
     return
 }
@@ -92,7 +112,14 @@ $serialLog = Join-Path (Split-Path $vmx) 'serial.log'
 while (-not $ready) {
     $mins = [int][Math]::Floor(((Get-Date) - $start).TotalMinutes)
     if ($mins -ge $limit) { break }
-    if (-not (Test-Running)) {
+    $script:VmrunTimedOut = $false
+    $state = Test-Running
+    if ($null -eq $state) {
+        Write-StuckOnce
+        Start-Sleep 5
+        continue
+    }
+    if (-not $state) {
         Write-Host "The VM '$name' has switched off. Start it again, then run this again."
         Invoke-DoneSound
         return
@@ -118,6 +145,7 @@ while (-not $ready) {
         return
     }
     $out = Get-VmIp $vmrun $vmx
+    if ($script:VmrunTimedOut) { Write-StuckOnce }
     if ($out) {
         $ip = $out
         $json = curl.exe -sk --max-time 5 "https://$ip/api/v0/system_information" 2>$null
