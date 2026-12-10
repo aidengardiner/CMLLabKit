@@ -201,7 +201,46 @@ if (Test-KitSharedFolder $vmx) {
     }
 }
 
+# ------------------------------------------------------------------ network
+# A hostonly lab is installed on nat, as the install needs the internet (see
+# Build-CmlLab.ps1). Now that CML is installed, switch it over: shut down,
+# change the network, start again, and wait for CML at its new address.
+$pending = Get-PendingNetworkPath $P
+if (Test-Path -LiteralPath $pending) {
+    $want = "$(Get-Content -LiteralPath $pending -Raw)".Trim()
+    if ($want -ne 'hostonly') {
+        Remove-Item -LiteralPath $pending -Force   # not one the kit writes
+    } else {
+        Write-Host ''
+        if ($sharedNote) { Write-Host $sharedNote; $sharedNote = $null }
+        Write-Host 'CML is installed. Now switching the VM to hostonly networking, as set in LabConfig.ps1.'
+        Write-Host 'It shuts down and starts again, which takes a minute or two, and then gets a new address.'
+        if (-not (Stop-KitVm $vmrun $vmx)) {
+            Write-Host "The VM didn't shut down, so it's still on nat. $VmrunStuckText Then run this again."
+            Invoke-DoneSound
+            return
+        }
+        Set-VmxValue $vmx 'ethernet0.connectionType' 'hostonly'
+        Remove-Item -LiteralPath $pending -Force
+        if (-not (Start-KitVm $vmrun $vmx)) {
+            Write-Host 'It''s switched to hostonly but didn''t start again. Run this again to start it.'
+            Invoke-DoneSound
+            return
+        }
+        # Run this script again to wait for CML at the new address and report
+        # it; nothing is left for it to switch, so it only waits and reports.
+        & $PSCommandPath
+        return
+    }
+}
+
 # ------------------------------------------------------------------ report
+# Each address reported is noted, so Remove-CmlLab.ps1 can clear its SSH
+# known-hosts entries later, even once the VM has a different address.
+$addresses = Get-AddressesPath $P
+if ((Test-Path $P.Creds) -and -not ((Test-Path -LiteralPath $addresses) -and (@(Get-Content -LiteralPath $addresses) -contains $ip))) {
+    Add-Content -Encoding ascii -LiteralPath $addresses $ip
+}
 $url = "https://$ip"
 Write-Host ''
 if ($sharedNote) { Write-Host $sharedNote }

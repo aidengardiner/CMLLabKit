@@ -26,7 +26,8 @@ $LabConfig = @{
 
     # 'nat'      - the VM shares this PC's connection (simplest, recommended)
     # 'bridged'  - the VM joins your home network and gets its own address from your router
-    # 'hostonly' - only this PC can reach the VM; no internet for the VM after setup
+    # 'hostonly' - only this PC can reach the VM, and the VM has no internet. The install
+    #              needs the internet, so it runs on nat, then Show-CmlLab.ps1 switches to hostonly
     Network         = 'nat'
 
     # The VM's network name.

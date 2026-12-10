@@ -167,7 +167,7 @@ Open **LabConfig.ps1** in the kit folder with Notepad. It starts with sensible d
 | CPUs | 4 | Virtual processors. CML recommends at least 4 |
 | MemoryGB | 12 | Memory in GB. At least 8; CML-Free's five nodes are comfortable in 12 to 16 |
 | DiskGB | 100 | Disk size in GB. It only takes up the space it actually uses |
-| Network | nat | **nat** shares your PC's connection, **bridged** joins your home network, **hostonly** means only your PC can reach the VM |
+| Network | nat | **nat** shares your PC's connection, **bridged** joins your home network, **hostonly** means only your PC can reach the VM, and the VM has no internet. The install needs the internet, so a hostonly VM is installed on nat, then Show-CmlLab.ps1 switches it to hostonly once CML is ready, which takes a minute or two more |
 | Hostname | cml-controller | The VM's network name |
 | AdminUser | admin | Your user name on CML's web page |
 | SysadminUser | sysadmin | The user name for the server underneath CML |
@@ -315,7 +315,7 @@ The script says what it's about to delete and asks you to type **Y**. Anything e
 
 If you deleted the VM in Workstation instead (**Delete from Disk**), run the script anyway. It tidies up what Workstation leaves behind, so you can build again.
 
-It always removes the VM (shutting it down first if needed), the **credentials** folder with its setup passwords and SSH key, and the VM's entries in your SSH known-hosts file. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
+It always removes the VM (shutting it down first if needed), the **credentials** folder with its setup passwords and SSH key, and the VM's entries in your SSH known-hosts file, for every address Show-CmlLab.ps1 has given it. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
 
 To delete the downloads as well, run `.\Remove-CmlLab.ps1 -IncludeDownloads`. That removes the **media**, **ubuntu** and **build** folders and setup.log, including any Cisco zips you copied into media. The scripts and LabConfig.ps1 are always kept, so the kit is back to how it was after you unzipped it, plus your settings, except that the media folder is gone too. New-CmlLab.ps1 makes a new one when you next run it.
 

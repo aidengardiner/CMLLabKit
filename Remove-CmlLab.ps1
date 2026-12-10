@@ -117,6 +117,13 @@ foreach ($d in $leftovers) {
     $lines += "What's left of the VM '$(Split-Path $d -Leaf)', which was deleted in Workstation."
 }
 
+# Also every address Show-CmlLab.ps1 reported, as the VM may have had others
+# (a network change, or a new address from nat). Only plain addresses count.
+$addresses = Get-AddressesPath $P
+if (Test-Path -LiteralPath $addresses) {
+    $ips += @(Get-Content -LiteralPath $addresses | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
+}
+$ips = @($ips | Select-Object -Unique)
 $hostEntries = @()
 if ((Test-Path $knownHost) -and $ips) {
     foreach ($ip in $ips) {
@@ -206,7 +213,12 @@ try {
         catch { throw "Couldn't delete what was left of '$(Split-Path $d -Leaf)'. If it's open in Workstation, close it and run this again. ($($_.Exception.Message))" }
     }
     if ((Test-Path $P.VmDir) -and -not (Get-ChildItem $P.VmDir -Force)) { Remove-Item -LiteralPath $P.VmDir -Force }
+    # ssh-keygen -R saves the old file as known_hosts.old. If there wasn't one
+    # before, that backup is the kit's doing, so it's tidied away too.
+    $oldBackup = "$knownHost.old"
+    $hadBackup = Test-Path -LiteralPath $oldBackup
     foreach ($h in $hostEntries) { ssh-keygen.exe -R $h -f $knownHost 2>&1 | Out-Null }
+    if ($hostEntries -and -not $hadBackup -and (Test-Path -LiteralPath $oldBackup)) { Remove-Item -LiteralPath $oldBackup -Force }
     if ($hostEntries) { Write-Info 'Known-hosts entries removed.' }
     foreach ($o in $others) { if (Test-Path $o) { Remove-Item -LiteralPath $o -Recurse -Force } }
     if ($others) { Write-Info 'Passwords and SSH key removed.' }

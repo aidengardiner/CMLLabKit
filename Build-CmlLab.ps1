@@ -116,6 +116,10 @@ try {
             $r = Invoke-Quiet python @('-I', $generator, '--hardware-only')
             $r.Output -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Info $_ }
             if ($r.ExitCode) { throw "make_vm_config.py failed (exit $($r.ExitCode))." }
+            # The network in LabConfig.ps1 now applies, so a switch still
+            # waiting for after the install isn't needed any more.
+            $pending = Get-PendingNetworkPath $P
+            if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force }
         }
         Write-Info 'Other settings only apply to a new build: run .\Remove-CmlLab.ps1 first to start again.'
     } else {
@@ -163,6 +167,17 @@ try {
         # steps) and points the VM at it, so everything happens at first boot.
         # The licence token goes through an environment variable for this one
         # run only, so it's never written to the build folder or the log.
+        # The install needs the internet, which hostonly doesn't have. So the
+        # VM is built on nat, and Show-CmlLab.ps1 switches it to hostonly once
+        # CML is installed (see Get-PendingNetworkPath in Kit\Common.ps1).
+        $pending = Get-PendingNetworkPath $P
+        if ($Cfg.Network -eq 'hostonly') {
+            $s.Network = 'nat'
+            $s | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $P.Build 'settings.json')
+            Set-Content -Encoding ascii -LiteralPath $pending 'hostonly'
+            Write-Info 'The install needs the internet, so the VM starts on nat. Show-CmlLab.ps1 switches it to hostonly once CML is installed.'
+        } elseif (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force }
+
         Write-Info 'Writing the first-boot settings...'
         $env:CMLLAB_LICENSE_TOKEN = $Cfg.LicenseToken
         try { $r = Invoke-Quiet python @('-I', $generator) }

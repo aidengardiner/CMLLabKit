@@ -214,6 +214,43 @@ function Test-KitSharedFolder($Vmx) {
     $false
 }
 
+# Notes kept with the VM's credentials, so Remove-CmlLab.ps1 deletes them with it.
+# The network to switch to once CML is installed: Build-CmlLab.ps1 writes it
+# when Network is hostonly (the install needs the internet, so the VM starts on
+# nat), and Show-CmlLab.ps1 applies it.
+function Get-PendingNetworkPath($P) { Join-Path $P.Creds 'network-after-install.txt' }
+# Every address Show-CmlLab.ps1 has reported for the VM, one per line, so
+# Remove-CmlLab.ps1 can clear their SSH known-hosts entries even after the
+# address has changed (a network change, or a new address from nat).
+function Get-AddressesPath($P) { Join-Path $P.Creds 'addresses.txt' }
+
+# Sets one setting in a switched-off VM's .vmx, keeping everything else.
+function Set-VmxValue($Vmx, $Key, $Value) {
+    $lines = [IO.File]::ReadAllLines($Vmx)
+    $pat = '^\s*' + [regex]::Escape($Key) + '\s*='
+    $new = "$Key = `"$Value`""
+    $found = $false
+    $out = foreach ($l in $lines) { if ($l -match $pat) { $found = $true; $new } else { $l } }
+    if (-not $found) { $out = @($out) + $new }
+    [IO.File]::WriteAllLines($Vmx, [string[]]$out, (New-Object Text.UTF8Encoding($false)))
+}
+
+# Shuts the VM down, gently, then by force after 90 seconds. Returns $true
+# once Workstation confirms it's off; "no answer" never counts as off.
+function Stop-KitVm($Vmrun, $Vmx) {
+    $null = Invoke-Vmrun $Vmrun @('stop', $Vmx, 'soft') 120
+    $t = 0
+    while ($t -lt 90) {
+        $r = Get-RunningVms $Vmrun
+        if ($null -ne $r -and $r -notcontains $Vmx) { return $true }
+        Start-Sleep 5; $t += 5
+    }
+    $null = Invoke-Vmrun $Vmrun @('stop', $Vmx, 'hard') 60
+    Start-Sleep 5
+    $r = Get-RunningVms $Vmrun
+    ($null -ne $r -and $r -notcontains $Vmx)
+}
+
 # What to tell people when Workstation doesn't answer vmrun properly.
 $VmrunStuckText = 'Workstation isn''t answering. If its window is asking a question about the VM, answer it.'
 
