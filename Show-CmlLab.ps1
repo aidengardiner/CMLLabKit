@@ -59,6 +59,13 @@ function Write-StuckOnce {
 $state = Test-Running
 if ($null -eq $state) { Write-StuckOnce }
 elseif (-not $state) {
+    # A build that stopped part-way has no first-boot settings, so started it
+    # would be plain Ubuntu, with nothing to install CML (see Test-VmFinished).
+    if (-not (Test-VmFinished $vmx)) {
+        Write-Host "The last build of '$name' didn't finish, so the VM isn't set up to install CML."
+        Write-Host 'Run .\Remove-CmlLab.ps1, then .\Build-CmlLab.ps1.'
+        return
+    }
     # Started here in the background, never from Workstation's window while
     # the VM still has its shared folder (see Start-KitVm in Kit\Common.ps1).
     $hv = Get-HyperVState
@@ -185,7 +192,7 @@ if (-not $ready) {
 # the VM can be started from Workstation's window like any other: there's
 # nothing left for Workstation to block, and no notice about it.
 $sharedNote = $null
-if ((Get-SharedFolderCount $vmx) -gt 0) {
+if (Test-KitSharedFolder $vmx) {
     $r = Invoke-Vmrun $vmrun @('removeSharedFolder', $vmx, 'cmlmedia') 60
     $sharedNote = if ($r -and -not $r.ExitCode) {
         'CML is installed, so the VM''s shared folder has been removed. From now on you can start the VM from Workstation too.'

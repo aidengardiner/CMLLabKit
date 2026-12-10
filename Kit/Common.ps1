@@ -197,11 +197,21 @@ function Start-KitVm($Vmrun, $Vmx) {
     $true
 }
 
-# How many shared folders the VM has (0 once Show-CmlLab.ps1 has removed the
-# kit's one after the install).
-function Get-SharedFolderCount($Vmx) {
-    $m = Select-String -LiteralPath $Vmx -Pattern '^\s*sharedFolder\.maxNum\s*=\s*"(\d+)"' | Select-Object -First 1
-    if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 }
+# Whether the VM still has the kit's shared folder (cmlmedia), which
+# Show-CmlLab.ps1 removes after the install. Only the first maxNum entries
+# count: once a folder is removed, Workstation lowers maxNum but can leave the
+# old sharedFolderN lines in the .vmx. A share the user added later isn't
+# the kit's, so it's ignored.
+function Test-KitSharedFolder($Vmx) {
+    $vals = @{}
+    foreach ($line in [IO.File]::ReadAllLines($Vmx)) {
+        if ($line -match '^\s*(sharedFolder[^=\s]*)\s*=\s*"([^"]*)"') { $vals[$Matches[1].ToLower()] = $Matches[2] }
+    }
+    $max = 0; [void][int]::TryParse("$($vals['sharedfolder.maxnum'])", [ref]$max)
+    for ($i = 0; $i -lt $max; $i++) {
+        if ($vals["sharedfolder$i.guestname"] -eq 'cmlmedia' -and $vals["sharedfolder$i.present"] -ne 'FALSE') { return $true }
+    }
+    $false
 }
 
 # What to tell people when Workstation doesn't answer vmrun properly.
