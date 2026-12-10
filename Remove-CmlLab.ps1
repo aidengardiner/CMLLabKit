@@ -192,6 +192,18 @@ Write-Host ''
 $answer = Read-Host 'Type Y to delete these, or anything else to cancel'
 if ($answer -ne 'Y') { Write-Host 'Cancelled. Nothing was deleted.'; return }
 
+# Save every address and key the known-hosts step will look for, before the
+# VM (and the serial.log some of them came from) is deleted. If that step
+# fails, running this again finds them here.
+$credsMade = $false
+if ($hostCount) {
+    if (-not (Test-Path $P.Creds)) { $null = New-Item -ItemType Directory $P.Creds; $credsMade = $true }
+    $have = if (Test-Path -LiteralPath $keysFile) { @(Get-Content -LiteralPath $keysFile) } else { @() }
+    $add = @(foreach ($ip in @($vmKeys.Keys)) { foreach ($k in $vmKeys[$ip]) { "$ip $k" } }) |
+        Where-Object { $have -cnotcontains $_ } | Select-Object -Unique
+    if ($add) { Add-Content -Encoding ascii -LiteralPath $keysFile $add }
+}
+
 # ------------------------------------------------------------------ delete
 # Shutting the VM down can take a minute or more of silence, so the sound at
 # the end (success or failure) says when to read the screen.
@@ -225,11 +237,12 @@ try {
     # if this fails, running Remove-CmlLab.ps1 again can still finish it.
     if ($hostCount) {
         try { foreach ($ip in @($vmKeys.Keys)) { $null = Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] } }
-        catch { throw "Your SSH known-hosts file couldn't be updated ($($_.Exception.Message)) The passwords and SSH key were kept; run this again to finish." }
+        catch { throw "Your SSH known-hosts file couldn't be updated ($($_.Exception.Message)) The kit's credentials folder was kept, with what's needed to finish; run this again." }
         Write-Info 'Known-hosts entries removed.'
     }
     foreach ($o in $others) { if (Test-Path $o) { Remove-Item -LiteralPath $o -Recurse -Force } }
     if ($others) { Write-Info 'Passwords and SSH key removed.' }
+    if ($credsMade -and (Test-Path $P.Creds)) { Remove-Item -LiteralPath $P.Creds -Recurse -Force }
     foreach ($q in $quiet) { if (Test-Path $q) { Remove-Item -LiteralPath $q -Force } }
     if ($IncludeDownloads) {
         foreach ($d in $downloads) { if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
