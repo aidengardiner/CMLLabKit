@@ -3,11 +3,12 @@
     Tells you when CML is ready, and the address to open it.
 
 .DESCRIPTION
-    Run it from the kit folder once you've started the VM, including straight
-    after starting it for the first time. It waits until CML has finished
-    starting, then says the web address, copies it to the clipboard, and
-    offers to open it in your browser. It also shows the SSH command.
-    It only reads; it never changes the VM.
+    Run it from the kit folder, including straight after Build-CmlLab.ps1. If
+    the VM is switched off, it offers to start it. It waits until CML has
+    finished starting, then says the web address, copies it to the clipboard,
+    and offers to open it in your browser. It also shows the SSH command.
+    The first time CML is ready, it removes the VM's shared folder, which
+    was only needed for the install.
 
 .EXAMPLE
     .\Show-CmlLab.ps1
@@ -58,8 +59,19 @@ function Write-StuckOnce {
 $state = Test-Running
 if ($null -eq $state) { Write-StuckOnce }
 elseif (-not $state) {
-    Write-Host "The VM '$name' is switched off. Start it in Workstation, then run this again."
-    return
+    # Started here in the background, never from Workstation's window while
+    # the VM still has its shared folder (see Start-KitVm in Kit\Common.ps1).
+    $hv = Get-HyperVState
+    if ($hv -ne 'Off') {
+        Write-Host "The VM '$name' is switched off, and can't start while Hyper-V is on."
+        if ($hv -eq 'RestartNeeded') { Write-Host 'Restart Windows to finish switching Hyper-V off, then run this again.' }
+        else { Write-Host 'Run "Switch to CML mode.cmd" in the kit''s Kit folder, restart Windows, then run this again.' }
+        return
+    }
+    $answer = Read-Host "The VM '$name' is switched off. Type Y to start it, or press Enter to finish"
+    if ($answer -ne 'Y') { return }
+    if (-not (Start-KitVm $vmrun $vmx)) { Invoke-DoneSound; return }
+    Write-Host 'Started.'
 }
 
 # User names from LabConfig.ps1, read loosely so a mistake there doesn't matter.
@@ -131,8 +143,8 @@ while (-not $ready) {
     if ($serial -match 'not found in shared folder') {
         Write-Host ''
         Write-Host 'The install has failed: the VM couldn''t reach the CML files in its shared folder.'
-        Write-Host 'That happens when the VM is started from Workstation before its shared folder is allowed.'
-        Write-Host 'Shut the VM down, run .\Remove-CmlLab.ps1, then .\Build-CmlLab.ps1, and allow the shared folder before starting it (step 7 in the README).'
+        Write-Host 'That happens when a new VM is first started from Workstation''s window, which blocks the shared folder.'
+        Write-Host 'Shut the VM down, run .\Remove-CmlLab.ps1, then .\Build-CmlLab.ps1, and let the kit start the VM.'
         Invoke-DoneSound
         return
     }
@@ -168,9 +180,24 @@ if (-not $ready) {
     return
 }
 
+# ------------------------------------------------------------------ shared folder
+# CML is installed, so the shared folder isn't needed any more. With it gone,
+# the VM can be started from Workstation's window like any other: there's
+# nothing left for Workstation to block, and no notice about it.
+$sharedNote = $null
+if ((Get-SharedFolderCount $vmx) -gt 0) {
+    $r = Invoke-Vmrun $vmrun @('removeSharedFolder', $vmx, 'cmlmedia') 60
+    $sharedNote = if ($r -and -not $r.ExitCode) {
+        'CML is installed, so the VM''s shared folder has been removed. From now on you can start the VM from Workstation too.'
+    } else {
+        'The VM''s shared folder couldn''t be removed this time. That''s harmless; run this again later to retry.'
+    }
+}
+
 # ------------------------------------------------------------------ report
 $url = "https://$ip"
 Write-Host ''
+if ($sharedNote) { Write-Host $sharedNote }
 Write-Host "CML is ready at $url"
 try { Set-Clipboard -Value $url; Write-Host 'The address is on the clipboard.' } catch { }
 Write-Host "Log in as $admin. The first password is the app_pass line in credentials\initial-credentials.txt, unless you've changed it."

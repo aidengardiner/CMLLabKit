@@ -183,6 +183,27 @@ function Get-RunningVms($Vmrun) {
     , $vms
 }
 
+# Starts the VM in the background, without Workstation's window. The first
+# start must happen this way: started from Workstation's window, the VM is
+# blocked from its shared folder (Workstation does that for any VM it didn't
+# create), and CML installs from that folder. Returns $true if it started.
+function Start-KitVm($Vmrun, $Vmx) {
+    $r = Invoke-Vmrun $Vmrun @('start', $Vmx, 'nogui') 120
+    if ($null -eq $r) { Write-Host $VmrunStuckText; return $false }
+    if ($r.ExitCode) {
+        Write-Host "Workstation couldn't start the VM: $(($r.Lines | Select-Object -First 1))"
+        return $false
+    }
+    $true
+}
+
+# How many shared folders the VM has (0 once Show-CmlLab.ps1 has removed the
+# kit's one after the install).
+function Get-SharedFolderCount($Vmx) {
+    $m = Select-String -LiteralPath $Vmx -Pattern '^\s*sharedFolder\.maxNum\s*=\s*"(\d+)"' | Select-Object -First 1
+    if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 }
+}
+
 # What to tell people when Workstation doesn't answer vmrun properly.
 $VmrunStuckText = 'Workstation isn''t answering. If its window is asking a question about the VM, answer it.'
 
@@ -310,7 +331,11 @@ function Read-LabConfig {
     if ($LabConfig -isnot [hashtable]) { throw "$ConfigFile must set `$LabConfig = @{ ... }." }
     $c = @{}
     foreach ($k in $defaults.Keys) { $c[$k] = if ($LabConfig.ContainsKey($k)) { $LabConfig[$k] } else { $defaults[$k] } }
-    foreach ($k in $LabConfig.Keys) { if (-not $defaults.ContainsKey($k)) { throw "LabConfig.ps1: unknown setting '$k'. Check the spelling." } }
+    # Settings earlier versions had. Still accepted, so an old LabConfig.ps1
+    # keeps working, but ignored; RetiredSettings says which were found.
+    $retired = @('StartAfterBuild')   # retired once the kit always started a new VM itself (see Build-CmlLab.ps1)
+    $c.RetiredSettings = @($LabConfig.Keys | Where-Object { $_ -in $retired })
+    foreach ($k in $LabConfig.Keys) { if (-not $defaults.ContainsKey($k) -and $k -notin $retired) { throw "LabConfig.ps1: unknown setting '$k'. Check the spelling." } }
 
     $problems = @()
     $hostCpus = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
@@ -343,7 +368,7 @@ function Read-LabConfig {
     } elseif ($c.LicenseNodes -gt 0 -and $c.LicenseType -notin 'CML_Enterprise', 'CML_Education') {
         $problems += "LicenseNodes only applies to CML_Enterprise and CML_Education. Set it to 0 for $($c.LicenseType)."
     }
-    foreach ($b in 'EnablePatty', 'StartAfterBuild') { if ($c[$b] -isnot [bool]) { $problems += "$b must be `$true or `$false." } }
+    if ($c.EnablePatty -isnot [bool]) { $problems += "EnablePatty must be `$true or `$false." }
 
     # VM folder: empty means the vm folder inside the kit.
     if ($c.VMFolder -isnot [string]) { $problems += "VMFolder must be a folder path in quotes, or ''." }
@@ -417,9 +442,10 @@ function Read-LabConfig {
 
 # Reads the lab's settings back in one sentence, plus the SSH key.
 function Write-LabSettings($Cfg) {
-    Write-Info ("Settings: VM '{0}', {1} CPUs, {2} GB memory, {3} GB disk, {4} network, hostname {5}, users {6} and {7}, PATty {8}, start after build {9}." -f
+    Write-Info ("Settings: VM '{0}', {1} CPUs, {2} GB memory, {3} GB disk, {4} network, hostname {5}, users {6} and {7}, PATty {8}." -f
         $Cfg.VMName, $Cfg.CPUs, $Cfg.MemoryGB, $Cfg.DiskGB, $Cfg.Network, $Cfg.Hostname, $Cfg.AdminUser, $Cfg.SysadminUser,
-        $(if ($Cfg.EnablePatty) { 'on' } else { 'off' }), $(if ($Cfg.StartAfterBuild) { 'on' } else { 'off' }))
+        $(if ($Cfg.EnablePatty) { 'on' } else { 'off' }))
+    foreach ($k in $Cfg.RetiredSettings) { Write-Info "$k in LabConfig.ps1 isn't used any more, so it was ignored. You can delete that line." }
     if ($Cfg.VMFolder) { Write-Info "VM folder: your VMFolder setting" }
     else { Write-Info "VM folder: the kit's vm folder" }
     Write-Info "Time zone: $($Cfg.TimeZone)$($Cfg.TimeZoneNote)"

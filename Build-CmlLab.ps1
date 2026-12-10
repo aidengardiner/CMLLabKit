@@ -11,7 +11,8 @@
       3. builds the VM, in the kit's vm folder or in VMFolder if that's set.
          If the VM already exists, it applies CPU, memory and network changes
          instead, as long as the VM is switched off.
-    It only starts the VM if StartAfterBuild is on in LabConfig.ps1.
+    A new VM is then started in the background to install CML, if Hyper-V is
+    off; otherwise Show-CmlLab.ps1 starts it once Hyper-V is off.
     Everything it prints is also saved to setup.log in the kit folder.
 
 .EXAMPLE
@@ -84,6 +85,7 @@ try {
     $s = @{}; foreach ($k in $Cfg.Keys) { $s[$k] = $Cfg[$k] }
     $s.VmDir = $P.VmDir
     $s.Remove('LicenseToken')   # passed to the generator privately, not saved in the build folder
+    $s.Remove('RetiredSettings')
     $s | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $P.Build 'settings.json')
     $generator = Join-Path $KitRoot 'Kit\make_vm_config.py'
 
@@ -169,38 +171,35 @@ try {
         if ($r.ExitCode) { throw "make_vm_config.py failed (exit $($r.ExitCode))." }
     }
 
-    # Starting while Hyper-V runs would fail (CML needs nested virtualisation),
-    # so StartAfterBuild is skipped then, and the next steps say what to do.
+    # A new VM is started here, in the background, because its first start
+    # must not come from Workstation's window (see Start-KitVm in
+    # Kit\Common.ps1). Starting while Hyper-V runs would fail (CML needs nested
+    # virtualisation), so then Show-CmlLab.ps1 starts it later instead.
     $started = $false
     $hv = Get-HyperVState
-    if ($newlyBuilt -and $Cfg.StartAfterBuild) {
-        if ($hv -ne 'Off') {
-            Write-Info 'StartAfterBuild is on, but Hyper-V is running, so the VM was NOT started.'
-        } else {
-            Write-Info 'StartAfterBuild is on: starting the VM in the background...'
-            & $vmrun -T ws start $Vmx nogui
-            if ($LASTEXITCODE) { throw "vmrun couldn't start the VM (exit $LASTEXITCODE)." }
-            $started = $true
-        }
+    if ($newlyBuilt -and $hv -eq 'Off') {
+        Write-Info 'Starting the VM in the background, to install CML...'
+        $started = Start-KitVm $vmrun $Vmx
+        if (-not $started) { Write-Info 'Run .\Show-CmlLab.ps1 to try again.' }
     }
 
     Write-Host ''
     if ($started) {
-        Write-Host 'Done. The VM is built and starting. Setup inside it takes about seven minutes.'
-    } else {
-        Write-Host 'Done. The VM is ready but not started.'
+        Write-Host 'Done. The VM is built and installing CML, which takes about seven minutes.'
+        Write-Host 'Next: run .\Show-CmlLab.ps1 in the kit folder. It waits until CML is ready and tells you its address.'
+        Write-Host '  Leave the VM alone in Workstation until then.'
+    } elseif ($newlyBuilt) {
+        Write-Host 'Done. The VM is built but not started.'
         Write-Host 'Next:'
         if ($hv -eq 'On') { Write-Host '  1. Hyper-V is on: run "Switch to CML mode.cmd" in the kit''s Kit folder, then restart Windows.' }
         elseif ($hv -eq 'RestartNeeded') { Write-Host '  1. Restart Windows, to finish switching Hyper-V off.' }
         else { Write-Host '  1. Hyper-V is already off, so there''s nothing to do for this step.' }
-        $where = if ($Cfg.VMFolder) { "your VMFolder, in its $($Cfg.VMName) folder" } else { "the kit's vm\$($Cfg.VMName) folder" }
-        Write-Host "  2. In Workstation, use File > Open on $($Cfg.VMName).vmx in $where."
-        Write-Host '  3. BEFORE starting it, allow its shared folder: VM > Settings > Options > Shared Folders,'
-        Write-Host '     choose Always enabled, make sure cmlmedia is ticked, and press OK.'
-        Write-Host '     Workstation blocks shared folders on VMs it did not create, and CML installs from that folder.'
-        Write-Host '  4. Start the VM.'
+        Write-Host '  2. Run .\Show-CmlLab.ps1 in the kit folder. It starts the VM, waits until CML is ready, and tells you its address.'
+        Write-Host '     Don''t start the VM from Workstation the first time: the install needs the kit to start it.'
+    } else {
+        Write-Host 'Done.'
+        Write-Host '  Run .\Show-CmlLab.ps1 in the kit folder for CML''s address. It can also start the VM.'
     }
-    Write-Host '  Then run .\Show-CmlLab.ps1 in the kit folder. It waits until CML is ready and tells you its address.'
     Write-Host '  The setup passwords are in credentials\initial-credentials.txt in the kit folder.'
     if ($Cfg.SshPublicKey) {
         Write-Host "  SSH to the server underneath: ssh -p 1122 $($Cfg.SysadminUser)@<the VM's IP address>, using your own key. Show-CmlLab.ps1 fills in the address."
@@ -211,7 +210,7 @@ try {
     Write-Host '  The credentials folder is only readable by your account. Don''t share the kit folder while a VM exists.'
     if ($newlyBuilt) {
         Write-Host ''
-        Write-Host "Keep the kit folder where it is: the VM reads CML's files from the kit's media folder while it runs."
+        Write-Host "Keep the kit folder where it is: the VM installs CML from the kit's media folder."
         Write-Host 'To move the kit, run .\Remove-CmlLab.ps1 first, move it, then build again.'
     }
 }

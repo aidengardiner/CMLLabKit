@@ -75,7 +75,7 @@ In short, there are seven steps:
 4. Check the lab's settings.
 5. Build the VM with the second script.
 6. Turn off Hyper-V, if the first script didn't, and restart.
-7. Start the VM, and run the third script, which waits the seven or so minutes CML takes to install. Then log in to CML.
+7. Run the third script, which starts the VM if needed and waits the seven or so minutes CML takes to install. Then log in to CML.
 
 The rest of this page goes through each step in detail.
 
@@ -178,7 +178,8 @@ Open **LabConfig.ps1** in the kit folder with Notepad. It starts with sensible d
 | LicenseType | CML_Personal | Which paid edition the token is for: **CML_Personal**, **CML_Personal40**, **CML_Enterprise** or **CML_Education**. Ignored without a token |
 | LicenseNodes | 0 | Extra node licences beyond those included, for CML_Enterprise and CML_Education only |
 | EnablePatty | $true | PATty lets you reach lab devices' consoles through ports on the CML server |
-| StartAfterBuild | $false | Start the VM as soon as it's built, if Hyper-V is off. Leave this off for now: the shared folder has to be allowed in Workstation before the first start (see step 7) |
+
+>**Note:** Earlier versions had a StartAfterBuild setting. It isn't used any more, because the kit now always starts a new VM itself. If your LabConfig.ps1 still has it, the scripts say so and ignore it, and you can delete that line.
 
 Change anything you want and save the file. If you're happy with the defaults, there's nothing to do.
 
@@ -192,9 +193,9 @@ In the same PowerShell window, run the build script:
 .\Build-CmlLab.ps1
 ```
 
-It reads your settings back to you, checks the kit has everything step 3 prepared, and builds the VM. That takes a minute or two. When it finishes, you should see **Done. The VM is ready but not started.**
+It reads your settings back to you, checks the kit has everything step 3 prepared, and builds the VM. That takes a minute or two. If Hyper-V is already off, it then starts the VM in the background, to install CML, and you should see **Done. The VM is built and installing CML**. Otherwise, you should see **Done. The VM is built but not started**, and the VM starts in step 7.
 
->**Note:** Once the VM is built, leave the kit folder where it is. The VM reads the CML files from the kit's media folder while it runs. To move the kit, remove the VM first (see [Removing a lab](#removing-a-lab)), move the folder, and build again.
+>**Note:** Once the VM is built, leave the kit folder where it is. The VM installs CML from the kit's media folder. To move the kit, remove the VM first (see [Removing a lab](#removing-a-lab)), move the folder, and build again.
 
 The build script won't run until the kit has been prepared; it tells you to run New-CmlLab.ps1 first. Each kit folder builds one VM. To build a different one, remove the first.
 
@@ -212,25 +213,25 @@ When you want Hyper-V back, run **Switch to Hyper-V mode.cmd** the same way. It 
 
 ## Step 7 - Start the VM and log in
 
-1\. In Workstation, choose **File > Open** and pick the VM's .vmx file. It's named after VMName, so with the default settings it's **CML.vmx** in the kit's **vm\CML** folder. If you set VMFolder, it's in a folder named after VMName inside that. Don't start it yet.
+If Hyper-V was already off, Build-CmlLab.ps1 started the VM for you, and you can go straight on. If not, the VM starts in the first step below.
 
-2\. Allow the VM's shared folder. Choose **VM > Settings**, go to the **Options** tab, select **Shared Folders**, choose **Always enabled**, make sure **cmlmedia** is ticked, and press **OK**.
-
->**Note:** Don't skip this. CML installs from the kit's media folder through this shared folder, and Workstation blocks shared folders on any VM it didn't create itself until you allow them. If you start the VM without it, the install waits two and a half minutes, gives up, and the VM has to be removed and built again.
-
-3\. Start the VM.
-
-4\. In PowerShell, in the kit folder, run:
+1\. In PowerShell, in the kit folder, run:
 
 ```powershell
 .\Show-CmlLab.ps1
 ```
 
-On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. The script waits for that, saying how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
+If the VM isn't running, it asks whether to start it: type **Y** and press Enter.
 
-5\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site.
+>**Note:** Let the kit start the VM the first time, not Workstation, and leave the VM alone in Workstation until Show-CmlLab.ps1 says CML is ready. CML installs from the kit's media folder through a shared folder, and Workstation blocks shared folders when it starts a VM it didn't create itself. If that happens, the install gives up after two and a half minutes, Show-CmlLab.ps1 says so, and the VM has to be removed and built again.
 
-6\. Log in with the user name **admin** (or what you set in AdminUser) and the password from **credentials\initial-credentials.txt** in the kit folder (the **app_pass** line). Change it once you're in.
+2\. Wait. On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. The script says how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
+
+The first time CML is ready, the script also removes the VM's shared folder, as it was only needed for the install. From then on, the VM is like any other in Workstation. To see it there, choose **File > Open** and pick its .vmx file, which is named after VMName: with the default settings, **CML.vmx** in the kit's **vm\CML** folder, or in a folder named after VMName in your VMFolder. You can start it from Workstation, or with Show-CmlLab.ps1, which starts it in the background, without Workstation's window.
+
+3\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site.
+
+4\. Log in with the user name **admin** (or what you set in AdminUser) and the password from **credentials\initial-credentials.txt** in the kit folder (the **app_pass** line). Change it once you're in.
 
 >**Note:** The **credentials** folder holds this VM's setup passwords and SSH key, and only your Windows account can open it. Don't copy or share the kit folder while a VM exists; run Remove-CmlLab.ps1 first, which deletes the credentials folder.
 
@@ -335,7 +336,7 @@ If the kit finds more than one CML package or ISO, it stops and asks you to keep
 
 **The VM won't start, and Workstation says something about Hyper-V or "Virtualized Intel VT-x/EPT".** Hyper-V is still on. Run **Switch to CML mode.cmd** from the Kit folder and restart. If it's still a problem after that, Windows' virtualisation-based security may be keeping Hyper-V running; the switch script turns that off too, but some PCs have it forced on by a company policy.
 
-**Show-CmlLab.ps1 says the install has failed.** It watches the install's log, and stops as soon as the install gives up, rather than waiting. If it says the VM couldn't reach the CML files, the shared folder wasn't allowed before the VM started (see step 7). Otherwise, the log says why; a download problem on Ubuntu's side usually goes away if you build again. Either way, remove the lab and build it again.
+**Show-CmlLab.ps1 says the install has failed.** It watches the install's log, and stops as soon as the install gives up, rather than waiting. If it says the VM couldn't reach the CML files, the VM was first started from Workstation's window instead of by the kit (see step 7). Otherwise, the log says why; a download problem on Ubuntu's side usually goes away if you build again. Either way, remove the lab and build it again.
 
 **Build-CmlLab.ps1 says the last build didn't finish.** An earlier build stopped part-way, so the VM was never given its install instructions. Run **Remove-CmlLab.ps1**, then build again.
 
@@ -356,7 +357,7 @@ Once you've run the scripts, the kit folder has these alongside the scripts, the
 | Item | What it is |
 |---|---|
 | LabConfig.ps1 | Your settings, made from **Kit\LabConfig.template.ps1** the first time New-CmlLab.ps1 runs |
-| media | The CML package and ISO, which the VM reads through a read-only shared folder. Cisco's signature files are in **media\signatures** |
+| media | The CML package and ISO, which the VM installs from through a read-only shared folder. Cisco's signature files are in **media\signatures** |
 | ubuntu | The Ubuntu 24.04 server image and its checksum list |
 | build | The scripts that prepare the VM's first start, including Cisco's (see **SOURCE.txt**) |
 | vm | The VM itself, once it's built, unless you set VMFolder |

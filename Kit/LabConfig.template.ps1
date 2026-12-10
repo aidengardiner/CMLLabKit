@@ -69,8 +69,4 @@ $LabConfig = @{
 
     # PATty: lets you reach lab devices' consoles through ports on the CML server. $true or $false.
     EnablePatty     = $true
-
-    # Start the VM once it's built. Off by default. When on, it only starts if
-    # Hyper-V is off (CML mode); otherwise it says so and leaves it.
-    StartAfterBuild = $false
 }
