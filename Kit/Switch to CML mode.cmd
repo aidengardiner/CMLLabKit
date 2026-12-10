@@ -59,8 +59,17 @@ if defined NORESTART (
     pause >nul
     exit /b 0
 )
-echo Save your work, then press any key to restart now, or close this window to restart later.
-pause >nul
+rem "choice" rather than "pause": pause takes any key, even the Alt of Alt+F4,
+rem so there was no way to close the window without restarting.
+echo Restart now? Save your work first. Type Y to restart, or N to restart later.
+echo You can also close this window to restart later.
+choice /c YN /n
+if errorlevel 2 (
+    echo Not restarting. CML mode starts after your next restart.
+    echo Press any key to close this window.
+    pause >nul
+    exit /b 0
+)
 shutdown /r /t 5 /c "Restarting into CML mode"
 exit /b
 

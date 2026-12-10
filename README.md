@@ -203,7 +203,7 @@ The build script won't run until the kit has been prepared; it tells you to run 
 
 If you switched Hyper-V off when New-CmlLab.ps1 asked, just restart Windows now, if you haven't already. Both scripts remind you if a restart is still needed.
 
-Otherwise, open the kit's **Kit** folder and run **Switch to CML mode.cmd**. It changes two Windows settings: it turns off Hyper-V, and virtualisation-based security (VBS), which can keep Hyper-V running. Turning VBS off weakens some of Windows' protections; see [Security](#security). Approve the Windows prompt asking for permission, read what it says, and press any key. Your PC restarts with Hyper-V off. If you'd rather not restart then, close the window instead of pressing a key, and restart later.
+Otherwise, open the kit's **Kit** folder and run **Switch to CML mode.cmd**. It changes two Windows settings: it turns off Hyper-V, and virtualisation-based security (VBS), which can keep Hyper-V running. Turning VBS off weakens some of Windows' protections; see [Security](#security). Approve the Windows prompt asking for permission, and read what it says. Then type **Y** to restart now, with Hyper-V off afterwards, or **N** to restart later yourself. Closing the window also means later.
 
 When you want Hyper-V back, run **Switch to Hyper-V mode.cmd** the same way. It puts both settings back exactly as they were before you first switched to CML mode. Switch to CML mode saves them in **C:\ProgramData\CMLLabKit\hyperv-before.txt** for this.
 
