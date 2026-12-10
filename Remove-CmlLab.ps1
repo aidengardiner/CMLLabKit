@@ -133,8 +133,15 @@ if (Test-Path -LiteralPath $keysFile) {
     }
 }
 $hostCount = 0
-foreach ($ip in @($vmKeys.Keys)) { $hostCount += Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] -CountOnly }
-if ($hostCount) { $lines += 'Its entries in your SSH known-hosts file.' }
+try {
+    foreach ($ip in @($vmKeys.Keys)) { $hostCount += Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] -CountOnly }
+    if ($hostCount) { $lines += 'Its entries in your SSH known-hosts file.' }
+} catch {
+    # Tried again when deleting; if it still fails, the credentials folder
+    # (with the keys to look for) is kept, so running this again can finish.
+    $hostCount = -1
+    $lines += 'Its entries in your SSH known-hosts file, if any. The file couldn''t be checked just now.'
+}
 
 $others = @()
 if (Test-Path $P.Creds) {
@@ -214,8 +221,11 @@ try {
         catch { throw "Couldn't delete what was left of '$(Split-Path $d -Leaf)'. If it's open in Workstation, close it and run this again. ($($_.Exception.Message))" }
     }
     if ((Test-Path $P.VmDir) -and -not (Get-ChildItem $P.VmDir -Force)) { Remove-Item -LiteralPath $P.VmDir -Force }
+    # Before the credentials folder goes: it holds the keys to look for, so
+    # if this fails, running Remove-CmlLab.ps1 again can still finish it.
     if ($hostCount) {
-        foreach ($ip in @($vmKeys.Keys)) { $null = Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] }
+        try { foreach ($ip in @($vmKeys.Keys)) { $null = Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] } }
+        catch { throw "Your SSH known-hosts file couldn't be updated ($($_.Exception.Message)) The passwords and SSH key were kept; run this again to finish." }
         Write-Info 'Known-hosts entries removed.'
     }
     foreach ($o in $others) { if (Test-Path $o) { Remove-Item -LiteralPath $o -Recurse -Force } }

@@ -243,29 +243,34 @@ function Get-VmHostKeys($Vmx) {
             $keys += "$($Matches[1]) $($Matches[3])"
         }
     }
-    @($keys | Select-Object -Unique)
+    @($keys | Select-Object -Unique)   # case-sensitive, as base64 keys need
 }
 
 # Removes known_hosts lines for [address]:1122 whose key is one of the given
 # "type key" strings, keeping everything else exactly as it was. Hashed
 # entries are found with ssh-keygen -F. Lines naming several hosts are left
 # alone, as they also vouch for something else. Returns how many match; with
-# -CountOnly, nothing is changed.
+# -CountOnly, nothing is changed. Throws if the file can't be searched, so a
+# failure is never mistaken for "no entries".
 function Remove-KnownHostKeys($KnownHosts, $Ip, [string[]]$Keys, [switch]$CountOnly) {
     if (-not (Test-Path -LiteralPath $KnownHosts) -or -not $Keys) { return 0 }
-    # In Windows PowerShell 5.1, with the scripts' 'Stop', anything a program
-    # writes to its error stream becomes an error that ends the script, even
-    # with 2>$null. ssh-keygen's messages there aren't errors, so not here.
+    # In Windows PowerShell 5.1, under the scripts' 'Stop', redirecting a
+    # program's error stream (2>$null) turns anything it writes there into an
+    # error that ends the script. The exit code is checked instead.
     $ErrorActionPreference = 'Continue'
     $text = [IO.File]::ReadAllText($KnownHosts)
     $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
     $lines = $text -split "`r?`n"
+    $found = @(& ssh-keygen.exe -F "[$Ip]:1122" -f $KnownHosts 2>$null)
+    # ssh-keygen -F: 0 found, 1 not found, anything else couldn't search.
+    if ($LASTEXITCODE -notin 0, 1) { throw "ssh-keygen couldn't search your SSH known-hosts file (exit $LASTEXITCODE)." }
     $drop = @{}
-    foreach ($m in @(& ssh-keygen.exe -F "[$Ip]:1122" -f $KnownHosts 2>$null)) {
+    foreach ($m in $found) {
         if ("$m" -match 'found: line (\d+)') {
             $i = [int]$Matches[1] - 1
             $f = $lines[$i] -split '\s+'
-            if ($f.Count -ge 3 -and $f[0] -notmatch ',' -and $Keys -contains "$($f[1]) $($f[2])") { $drop[$i] = $true }
+            # -ccontains: keys are base64, where upper and lower case differ.
+            if ($f.Count -ge 3 -and $f[0] -notmatch ',' -and $Keys -ccontains "$($f[1]) $($f[2])") { $drop[$i] = $true }
         }
     }
     if ($drop.Count -and -not $CountOnly) {

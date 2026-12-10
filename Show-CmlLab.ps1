@@ -241,7 +241,7 @@ if (Test-Path -LiteralPath $pending) {
 if (Test-Path $P.Creds) {
     $keysFile = Get-HostKeysPath $P
     $have = if (Test-Path -LiteralPath $keysFile) { @(Get-Content -LiteralPath $keysFile) } else { @() }
-    $new = @(Get-VmHostKeys $vmx | ForEach-Object { "$ip $_" } | Where-Object { $have -notcontains $_ })
+    $new = @(Get-VmHostKeys $vmx | ForEach-Object { "$ip $_" } | Where-Object { $have -cnotcontains $_ })   # case-sensitive: keys are base64
     if ($new) { Add-Content -Encoding ascii -LiteralPath $keysFile $new }
 }
 $url = "https://$ip"
