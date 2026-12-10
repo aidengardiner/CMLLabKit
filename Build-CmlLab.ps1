@@ -113,13 +113,24 @@ try {
             Write-Info 'To apply CPU, memory or network changes, shut it down and run this again.'
         } else {
             Write-Info "The VM '$($Cfg.VMName)' already exists. Applying the CPU, memory and network settings..."
+            # While the switch to hostonly is still waiting, CML may not be
+            # installed yet (the VM may never have started), and the install
+            # needs the internet. So it stays on nat, and the note stays for
+            # Show-CmlLab.ps1. Changing Network to nat or bridged ends the wait.
+            $pending = Get-PendingNetworkPath $P
+            $keepNat = ($Cfg.Network -eq 'hostonly') -and (Test-Path -LiteralPath $pending)
+            if ($keepNat) {
+                $s.Network = 'nat'
+                $s | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $P.Build 'settings.json')
+            }
             $r = Invoke-Quiet python @('-I', $generator, '--hardware-only')
             $r.Output -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Info $_ }
             if ($r.ExitCode) { throw "make_vm_config.py failed (exit $($r.ExitCode))." }
-            # The network in LabConfig.ps1 now applies, so a switch still
-            # waiting for after the install isn't needed any more.
-            $pending = Get-PendingNetworkPath $P
-            if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force }
+            if ($keepNat) {
+                Write-Info 'It stays on nat until Show-CmlLab.ps1 has seen CML installed, then switches to hostonly.'
+            } elseif (Test-Path -LiteralPath $pending) {
+                Remove-Item -LiteralPath $pending -Force   # LabConfig.ps1's network applies now
+            }
         }
         Write-Info 'Other settings only apply to a new build: run .\Remove-CmlLab.ps1 first to start again.'
     } else {

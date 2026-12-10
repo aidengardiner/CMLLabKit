@@ -117,23 +117,24 @@ foreach ($d in $leftovers) {
     $lines += "What's left of the VM '$(Split-Path $d -Leaf)', which was deleted in Workstation."
 }
 
-# Also every address Show-CmlLab.ps1 reported, as the VM may have had others
-# (a network change, or a new address from nat). Only plain addresses count.
-$addresses = Get-AddressesPath $P
-if (Test-Path -LiteralPath $addresses) {
-    $ips += @(Get-Content -LiteralPath $addresses | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
-}
-$ips = @($ips | Select-Object -Unique)
-$hostEntries = @()
-if ((Test-Path $knownHost) -and $ips) {
-    foreach ($ip in $ips) {
-        foreach ($h in "[$ip]:1122", $ip) {
-            $o = ssh-keygen.exe -F $h -f $knownHost
-            if ($o) { $hostEntries += $h }
-        }
+# The VM's known-hosts entries: only lines for [address]:1122 whose key is the
+# VM's own, so another machine that has used one of these addresses keeps its
+# entry. Keys come from the VM's own log (see Get-VmHostKeys), for its current
+# address, and from what Show-CmlLab.ps1 noted at each address it reported
+# (see Get-HostKeysPath in Kit\Common.ps1).
+$vmKeys = @{}   # address -> list of "type key"
+$logKeys = @(foreach ($v in $vms) { Get-VmHostKeys $v })
+foreach ($ip in $ips) { $vmKeys[$ip] = $logKeys }
+$keysFile = Get-HostKeysPath $P
+if (Test-Path -LiteralPath $keysFile) {
+    foreach ($l in Get-Content -LiteralPath $keysFile) {
+        $f = "$l".Trim() -split '\s+'
+        if ($f.Count -eq 3 -and $f[0] -match '^\d{1,3}(\.\d{1,3}){3}$') { $vmKeys[$f[0]] = @($vmKeys[$f[0]]) + "$($f[1]) $($f[2])" }
     }
 }
-if ($hostEntries) { $lines += 'Its entries in your SSH known-hosts file.' }
+$hostCount = 0
+foreach ($ip in @($vmKeys.Keys)) { $hostCount += Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] -CountOnly }
+if ($hostCount) { $lines += 'Its entries in your SSH known-hosts file.' }
 
 $others = @()
 if (Test-Path $P.Creds) {
@@ -213,13 +214,10 @@ try {
         catch { throw "Couldn't delete what was left of '$(Split-Path $d -Leaf)'. If it's open in Workstation, close it and run this again. ($($_.Exception.Message))" }
     }
     if ((Test-Path $P.VmDir) -and -not (Get-ChildItem $P.VmDir -Force)) { Remove-Item -LiteralPath $P.VmDir -Force }
-    # ssh-keygen -R saves the old file as known_hosts.old. If there wasn't one
-    # before, that backup is the kit's doing, so it's tidied away too.
-    $oldBackup = "$knownHost.old"
-    $hadBackup = Test-Path -LiteralPath $oldBackup
-    foreach ($h in $hostEntries) { ssh-keygen.exe -R $h -f $knownHost 2>&1 | Out-Null }
-    if ($hostEntries -and -not $hadBackup -and (Test-Path -LiteralPath $oldBackup)) { Remove-Item -LiteralPath $oldBackup -Force }
-    if ($hostEntries) { Write-Info 'Known-hosts entries removed.' }
+    if ($hostCount) {
+        foreach ($ip in @($vmKeys.Keys)) { $null = Remove-KnownHostKeys $knownHost $ip $vmKeys[$ip] }
+        Write-Info 'Known-hosts entries removed.'
+    }
     foreach ($o in $others) { if (Test-Path $o) { Remove-Item -LiteralPath $o -Recurse -Force } }
     if ($others) { Write-Info 'Passwords and SSH key removed.' }
     foreach ($q in $quiet) { if (Test-Path $q) { Remove-Item -LiteralPath $q -Force } }

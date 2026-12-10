@@ -219,10 +219,61 @@ function Test-KitSharedFolder($Vmx) {
 # when Network is hostonly (the install needs the internet, so the VM starts on
 # nat), and Show-CmlLab.ps1 applies it.
 function Get-PendingNetworkPath($P) { Join-Path $P.Creds 'network-after-install.txt' }
-# Every address Show-CmlLab.ps1 has reported for the VM, one per line, so
-# Remove-CmlLab.ps1 can clear their SSH known-hosts entries even after the
-# address has changed (a network change, or a new address from nat).
-function Get-AddressesPath($P) { Join-Path $P.Creds 'addresses.txt' }
+# The VM's SSH host keys at every address Show-CmlLab.ps1 has reported, one
+# "address type key" per line, so Remove-CmlLab.ps1 can clear the VM's
+# known-hosts entries even after its address has changed (a network change, or
+# a new address from nat), without touching another machine that has since
+# used one of those addresses.
+function Get-HostKeysPath($P) { Join-Path $P.Creds 'host-keys.txt' }
+
+# The VM's SSH host keys, as "type key" strings, or an empty list. On its first
+# boot the VM prints them to its console, which the kit saves as serial.log
+# in the VM's folder, between "BEGIN SSH HOST KEY KEYS" and "END SSH HOST KEY
+# KEYS". (ssh-keyscan can't be used: Windows' copy offers a key exchange it
+# doesn't support, and this server picks it, so it gets no keys back.)
+function Get-VmHostKeys($Vmx) {
+    $log = Join-Path (Split-Path $Vmx) 'serial.log'
+    if (-not (Test-Path -LiteralPath $log)) { return @() }
+    $keys = @(); $inBlock = $false
+    # Get-Content, as Workstation keeps the file open while the VM runs.
+    foreach ($l in @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)) {
+        if ($l -match 'BEGIN SSH HOST KEY KEYS') { $inBlock = $true; continue }
+        if ($l -match 'END SSH HOST KEY KEYS') { $inBlock = $false; continue }
+        if ($inBlock -and $l -match '(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) (AAAA[A-Za-z0-9+/]+={0,3})') {
+            $keys += "$($Matches[1]) $($Matches[3])"
+        }
+    }
+    @($keys | Select-Object -Unique)
+}
+
+# Removes known_hosts lines for [address]:1122 whose key is one of the given
+# "type key" strings, keeping everything else exactly as it was. Hashed
+# entries are found with ssh-keygen -F. Lines naming several hosts are left
+# alone, as they also vouch for something else. Returns how many match; with
+# -CountOnly, nothing is changed.
+function Remove-KnownHostKeys($KnownHosts, $Ip, [string[]]$Keys, [switch]$CountOnly) {
+    if (-not (Test-Path -LiteralPath $KnownHosts) -or -not $Keys) { return 0 }
+    # In Windows PowerShell 5.1, with the scripts' 'Stop', anything a program
+    # writes to its error stream becomes an error that ends the script, even
+    # with 2>$null. ssh-keygen's messages there aren't errors, so not here.
+    $ErrorActionPreference = 'Continue'
+    $text = [IO.File]::ReadAllText($KnownHosts)
+    $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+    $lines = $text -split "`r?`n"
+    $drop = @{}
+    foreach ($m in @(& ssh-keygen.exe -F "[$Ip]:1122" -f $KnownHosts 2>$null)) {
+        if ("$m" -match 'found: line (\d+)') {
+            $i = [int]$Matches[1] - 1
+            $f = $lines[$i] -split '\s+'
+            if ($f.Count -ge 3 -and $f[0] -notmatch ',' -and $Keys -contains "$($f[1]) $($f[2])") { $drop[$i] = $true }
+        }
+    }
+    if ($drop.Count -and -not $CountOnly) {
+        $kept = for ($i = 0; $i -lt $lines.Count; $i++) { if (-not $drop[$i]) { $lines[$i] } }
+        [IO.File]::WriteAllText($KnownHosts, ($kept -join $nl), (New-Object Text.UTF8Encoding($false)))
+    }
+    $drop.Count
+}
 
 # Sets one setting in a switched-off VM's .vmx, keeping everything else.
 function Set-VmxValue($Vmx, $Key, $Value) {

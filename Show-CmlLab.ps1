@@ -235,11 +235,14 @@ if (Test-Path -LiteralPath $pending) {
 }
 
 # ------------------------------------------------------------------ report
-# Each address reported is noted, so Remove-CmlLab.ps1 can clear its SSH
-# known-hosts entries later, even once the VM has a different address.
-$addresses = Get-AddressesPath $P
-if ((Test-Path $P.Creds) -and -not ((Test-Path -LiteralPath $addresses) -and (@(Get-Content -LiteralPath $addresses) -contains $ip))) {
-    Add-Content -Encoding ascii -LiteralPath $addresses $ip
+# The VM's host keys at each address reported are noted, so Remove-CmlLab.ps1
+# can clear exactly its known-hosts entries later, even once the VM has a
+# different address (see Get-HostKeysPath in Kit\Common.ps1).
+if (Test-Path $P.Creds) {
+    $keysFile = Get-HostKeysPath $P
+    $have = if (Test-Path -LiteralPath $keysFile) { @(Get-Content -LiteralPath $keysFile) } else { @() }
+    $new = @(Get-VmHostKeys $vmx | ForEach-Object { "$ip $_" } | Where-Object { $have -notcontains $_ })
+    if ($new) { Add-Content -Encoding ascii -LiteralPath $keysFile $new }
 }
 $url = "https://$ip"
 Write-Host ''
