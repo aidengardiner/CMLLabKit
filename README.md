@@ -101,7 +101,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 - **The OpenSSH Client**, if it isn't on already. It comes with Windows, but has to be turned on in Windows' **Optional features** settings. The kit checks in step 3, and tells you if it's missing.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.1.4.zip**.
+3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.2.0.zip**.
 
 ## Step 2 - Install the kit
 
@@ -315,7 +315,7 @@ The script says what it's about to delete and asks you to type **Y**. Anything e
 
 If you deleted the VM in Workstation instead (**Delete from Disk**), run the script anyway. It tidies up what Workstation leaves behind, so you can build again.
 
-It always removes the VM (shutting it down first if needed), the **credentials** folder with its setup passwords and SSH key, and the VM's entries in your SSH known-hosts file, for every address Show-CmlLab.ps1 has given it. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
+It always removes the VM (shutting it down first if needed), the **credentials** folder with its setup passwords and SSH key, and the VM's entries in your SSH known-hosts file. It only removes entries that carry the VM's own key, so another machine that later uses one of its addresses keeps its entry. It keeps the downloads and your LabConfig.ps1, so you can build again straight away with **Build-CmlLab.ps1**.
 
 To delete the downloads as well, run `.\Remove-CmlLab.ps1 -IncludeDownloads`. That removes the **media**, **ubuntu** and **build** folders and setup.log, including any Cisco zips you copied into media. The scripts and LabConfig.ps1 are always kept, so the kit is back to how it was after you unzipped it, plus your settings, except that the media folder is gone too. New-CmlLab.ps1 makes a new one when you next run it.
 
