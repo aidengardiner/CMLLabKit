@@ -101,7 +101,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 - **The OpenSSH Client**, if it isn't on already. It comes with Windows, but has to be turned on in Windows' **Optional features** settings. The kit checks in step 3, and tells you if it's missing.
 
-3\. Download the kit itself. Its zip is named after the version, for example **CMLLabKit_v0.2.0.zip**.
+3\. Download the kit itself from its releases page on GitHub, <https://github.com/aidengardiner/CMLLabKit/releases/latest>. Under **Assets**, download the zip named after the version, for example **CMLLabKit_v0.2.0.zip**, not the **Source code** zips.
 
 ## Step 2 - Install the kit
 
@@ -113,7 +113,7 @@ Unblock-File "$env:USERPROFILE\Downloads\CMLLabKit_v*.zip"
 
 Or right-click the zip, choose **Properties**, tick **Unblock**, and press **OK**.
 
-2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**.
+2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**. The examples in this README use that folder. If you unzip it somewhere else, such as the **CMLLabKit_v0.2.0** folder Windows' **Extract All** suggests, use that folder instead wherever you see C:\CMLLabKit.
 
 The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this README (**README.html**), the **LICENSE** file, and two sub-folders:
 
@@ -195,7 +195,7 @@ In the same PowerShell window, run the build script:
 
 It reads your settings back to you, checks the kit has everything step 3 prepared, and builds the VM. That takes a minute or two. If Hyper-V is already off, it then starts the VM in the background, to install CML, and you should see **Done. The VM is built and installing CML**. Otherwise, you should see **Done. The VM is built but not started**, and the VM starts in step 7.
 
->**Note:** Once the VM is built, leave the kit folder where it is. The VM installs CML from the kit's media folder. To move the kit, remove the VM first (see [Removing a lab](#removing-a-lab)), move the folder, and build again.
+>**Note:** Once the VM is built, leave the kit folder where it is until CML is installed, because the VM installs CML from the kit's media folder. After that, the scripts still need the kit folder for the VM's passwords and settings, so to move the kit, remove the VM first (see [Removing a lab](#removing-a-lab)), move the folder, and build again.
 
 The build script won't run until the kit has been prepared; it tells you to run New-CmlLab.ps1 first. Each kit folder builds one VM. To build a different one, remove the first.
 
@@ -225,11 +225,11 @@ If the VM isn't running, it asks whether to start it: type **Y** and press Enter
 
 >**Note:** Let the kit start the VM the first time, not Workstation, and leave the VM alone in Workstation until Show-CmlLab.ps1 says CML is ready. CML installs from the kit's media folder through a shared folder, and Workstation blocks shared folders when it starts a VM it didn't create itself. If that happens, the install gives up after two and a half minutes, Show-CmlLab.ps1 says so, and the VM has to be removed and built again.
 
-2\. Wait. On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. The script says how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
+2\. Wait. On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. The script says what the install is doing as each stage starts, such as installing updates or installing CML, and how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
 
 The first time CML is ready, the script also removes the VM's shared folder, as it was only needed for the install. From then on, the VM is like any other in Workstation. To see it there, choose **File > Open** and pick its .vmx file, which is named after VMName: with the default settings, **CML.vmx** in the kit's **vm\CML** folder, or in a folder named after VMName in your VMFolder. You can start it from Workstation, or with Show-CmlLab.ps1, which starts it in the background, without Workstation's window.
 
-3\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site.
+3\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site. In Chrome and Edge, that means choosing **Advanced**, then **Continue to** (Edge) or **Proceed to** (Chrome) followed by the address.
 
 4\. Log in with the user name **admin** (or what you set in AdminUser) and the password from **credentials\initial-credentials.txt** in the kit folder (the **app_pass** line). Change it once you're in.
 

@@ -112,7 +112,8 @@ try {
     Write-LabSettings $Cfg
 
     # -------------------------------------------------------------- 3 cloud-cml
-    Write-Step "Step 3 of 5: Cisco's cloud-cml install scripts ($CloudCmlTag)"
+    # cloud-cml has its own version numbers, separate from CML's.
+    Write-Step "Step 3 of 5: Cisco's cloud-cml install scripts (cloud-cml $CloudCmlTag, not the CML version)"
     $sourceTxt = Join-Path $P.CmlData 'SOURCE.txt'
     $haveAll = -not ($CloudCmlFiles | Where-Object { -not (Test-Path (Join-Path $P.CmlData $_)) })
     if ($haveAll -and (Test-Path $sourceTxt) -and (Select-String -Path $sourceTxt -SimpleMatch "Release: $CloudCmlTag" -Quiet)) {

@@ -128,6 +128,20 @@ $lastNote = 0
 $ip = $null
 $ready = $false
 $serialLog = Join-Path (Split-Path $vmx) 'serial.log'
+# The install's stages, as they show in serial.log during the VM's first boot
+# (the install) and its second (CML's first start). Each is said once, as it
+# starts; if this script starts part-way, only the stage it's on is said.
+# Pattern, what to say when it starts, and a short name for the minute lines.
+$stages = @(
+    @("running 'modules:final'", 'Ubuntu is installing its updates.', 'installing updates'),
+    @('### Provisioning via cml\.sh STARTS', 'The updates are done. Now installing CML and what it needs, and copying the node images.', 'installing CML'),
+    @('initial setup start:', 'Running CML''s first-time setup.', 'running CML''s first-time setup'),
+    @('Cloud-init v\. \S+ finished at', 'The install has finished. The VM restarts next.', 'finishing the install'),
+    @('reboot: Restarting system', 'The VM is restarting.', 'restarting'),
+    @('', 'The VM has restarted. CML is starting for the first time, which takes about a minute.', 'CML is starting')
+)
+$stageSaid = -1
+$stageName = $null
 while (-not $ready) {
     $mins = [int][Math]::Floor(((Get-Date) - $start).TotalMinutes)
     if ($mins -ge $limit) { break }
@@ -146,7 +160,8 @@ while (-not $ready) {
     # A failed install never recovers, so say so now rather than after 30
     # minutes. Both lines come from the install inside the VM: the first from
     # the kit's own step (Kit\make_vm_config.py), the second from its last step.
-    $serial = if (Test-Path -LiteralPath $serialLog) { Get-Content -LiteralPath $serialLog -Raw -ErrorAction SilentlyContinue } else { '' }
+    # "" around it: an empty or just-created log reads as $null.
+    $serial = if (Test-Path -LiteralPath $serialLog) { "$(Get-Content -LiteralPath $serialLog -Raw -ErrorAction SilentlyContinue)" } else { '' }
     if ($serial -match 'not found in shared folder') {
         Write-Host ''
         Write-Host 'The install has failed: the VM couldn''t reach the CML files in its shared folder.'
@@ -163,6 +178,18 @@ while (-not $ready) {
         Invoke-DoneSound
         return
     }
+    # Which stage the first install has reached. Boot 1 is the install; boot 2,
+    # after it, is CML's first start. Later starts have no stages to say.
+    $boots = [regex]::Matches($serial, '\] Command line: BOOT_IMAGE').Count   # one per boot (case matters: not 'Kernel command line')
+    $stage = -1
+    if ($boots -eq 1) {
+        for ($i = 0; $i -lt $stages.Count - 1; $i++) { if ($serial -match $stages[$i][0]) { $stage = $i } }
+    } elseif ($boots -eq 2 -and $serial -match 'initial setup done') {
+        # Only while that second boot is still under way. A VM switched off
+        # after it (and being started again) has its finish line already.
+        $boot2 = $serial.Substring($serial.LastIndexOf('] Command line: BOOT_IMAGE', [StringComparison]::Ordinal))
+        if ($boot2 -notmatch 'Cloud-init v\. \S+ finished at') { $stage = $stages.Count - 1 }
+    }
     $out = Get-VmIp $vmrun $vmx
     if ($script:VmrunTimedOut) { Write-StuckOnce }
     if ($out) {
@@ -170,9 +197,16 @@ while (-not $ready) {
         $json = curl.exe -sk --max-time 5 "https://$ip/api/v0/system_information" 2>$null
         if ("$json" -match '"ready"\s*:\s*true') { $ready = $true; break }
     }
+    # Only once CML is known not to be ready, so a VM that's already up just
+    # gets its address.
+    if ($stage -gt $stageSaid) {
+        $stageSaid = $stage
+        $stageName = $stages[$stage][2]
+        Write-Host $stages[$stage][1]
+    }
     if ($mins -gt $lastNote) {
         $lastNote = $mins
-        $what = if ($ip) { 'CML is still starting' } else { 'the VM is still starting' }
+        $what = if ($stageName) { $stageName } elseif ($ip) { 'CML is still starting' } else { 'the VM is still starting' }
         $unit = if ($mins -eq 1) { 'minute' } else { 'minutes' }
         Write-Host "Still waiting, $mins $unit so far; $what."
     }

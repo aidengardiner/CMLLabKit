@@ -226,18 +226,12 @@ try {
         Write-Host 'Done.'
         Write-Host '  Run .\Show-CmlLab.ps1 in the kit folder for CML''s address. It can also start the VM.'
     }
+    # The SSH command needs the VM's address, so Show-CmlLab.ps1 gives it.
     Write-Host '  The setup passwords are in credentials\initial-credentials.txt in the kit folder.'
-    if ($Cfg.SshPublicKey) {
-        Write-Host "  SSH to the server underneath: ssh -p 1122 $($Cfg.SysadminUser)@<the VM's IP address>, using your own key. Show-CmlLab.ps1 fills in the address."
-    } else {
-        Write-Host "  SSH to the server underneath, from the kit folder: ssh -i .\credentials\cmllabkit_ed25519 -p 1122 $($Cfg.SysadminUser)@<the VM's IP address>"
-        Write-Host '  Show-CmlLab.ps1 shows this command with the address filled in.'
-    }
     Write-Host '  The credentials folder is only readable by your account. Don''t share the kit folder while a VM exists.'
     if ($newlyBuilt) {
         Write-Host ''
-        Write-Host "Keep the kit folder where it is: the VM installs CML from the kit's media folder."
-        Write-Host 'To move the kit, run .\Remove-CmlLab.ps1 first, move it, then build again.'
+        Write-Host "Keep the kit folder where it is until CML is installed: the VM installs CML from the kit's media folder."
     }
 }
 catch {
