@@ -330,6 +330,19 @@ It only ever deletes the VM's own folder, even if VMFolder points at a folder yo
 
 If the kit finds more than one CML package or ISO, it stops and asks you to keep just one, rather than guessing which you meant.
 
+## What happens inside the VM
+
+The VM starts as a plain Ubuntu server. On its first start, it installs CML using Cisco's own install scripts from their cloud-cml project, with the answers the kit prepared:
+
+1. Ubuntu installs its updates, and is set up with your hostname, time zone, keyboard layout and SSH key. Password logins over SSH are turned off.
+2. The CML package and node images are read from the kit's shared folder, and the node images are copied into the VM.
+3. CML is installed, with what it needs: QEMU to run the nodes, Docker, the Cockpit management page, and a web server.
+4. CML's first-time setup runs with the users, passwords and hostname the kit prepared, instead of asking questions on the VM's console.
+5. The VM restarts once, and CML starts.
+6. Show-CmlLab.ps1 removes the shared folder, and switches the VM to hostonly networking if you chose that.
+
+Each stage is recorded in **serial.log**, next to the VM's .vmx file. Lines starting with **###** mark where Cisco's install moves on to its next part. If an install fails, that file shows how far it got, and it's the most useful thing to attach to a bug report.
+
 ## Troubleshooting
 
 **A script stopped with an error.** Read the last few lines: the message starts with **Error:** and says what went wrong in plain English, and what to do about it. If it also gives a script name and line number, that's something the kit didn't expect, so please report it with those details. The full record is in **setup.log** in the kit folder.
