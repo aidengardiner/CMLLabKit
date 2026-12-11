@@ -101,7 +101,7 @@ Cisco's download page: <https://software.cisco.com/download/home/286193282/type/
 - **Git for Windows** from <https://git-scm.com/download/win> (optional). The kit uses a tool that comes with it to check Cisco's signatures. Without it, the check is skipped and the kit tells you so.
 - **The OpenSSH Client**, if it isn't on already. It comes with Windows, but has to be turned on in Windows' **Optional features** settings. The kit checks in step 3, and tells you if it's missing.
 
-3\. Download the kit itself from its releases page on GitHub, <https://github.com/aidengardiner/CMLLabKit/releases/latest>. Under **Assets**, download the zip named after the version, for example **CMLLabKit_v0.2.0.zip**, not the **Source code** zips.
+3\. Download the kit itself from its releases page on GitHub, <https://github.com/aidengardiner/CMLLabKit/releases/latest>. Under **Assets**, download the zip named after the version, for example **CMLLabKit_v0.2.1.zip**, not the **Source code** zips.
 
 ## Step 2 - Install the kit
 
@@ -113,7 +113,7 @@ Unblock-File "$env:USERPROFILE\Downloads\CMLLabKit_v*.zip"
 
 Or right-click the zip, choose **Properties**, tick **Unblock**, and press **OK**.
 
-2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**. The examples in this README use that folder. If you unzip it somewhere else, such as the **CMLLabKit_v0.2.0** folder Windows' **Extract All** suggests, use that folder instead wherever you see C:\CMLLabKit.
+2\. Unzip it to a folder with plenty of free space, outside OneDrive, for example **C:\CMLLabKit**. The examples in this README use that folder. If you unzip it somewhere else, such as the **CMLLabKit_v0.2.1** folder Windows' **Extract All** suggests, use that folder instead wherever you see C:\CMLLabKit.
 
 The folder should now contain four PowerShell scripts (**New-CmlLab.ps1**, **Build-CmlLab.ps1**, **Show-CmlLab.ps1** and **Remove-CmlLab.ps1**), this README (**README.html**), the **LICENSE** file, and two sub-folders:
 
