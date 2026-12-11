@@ -197,6 +197,9 @@ while (-not $ready) {
         $json = curl.exe -sk --max-time 5 "https://$ip/api/v0/system_information" 2>$null
         if ("$json" -match '"ready"\s*:\s*true') { $ready = $true; break }
     }
+    # Past the install's stages (or none apply): the minute lines go back to
+    # the general "CML is still starting", rather than repeat an old stage.
+    if ($stage -lt 0) { $stageName = $null }
     # Only once CML is known not to be ready, so a VM that's already up just
     # gets its address.
     if ($stage -gt $stageSaid) {
