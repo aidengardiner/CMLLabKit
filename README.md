@@ -37,7 +37,7 @@ CML's own installer is a text-mode wizard on the VM's console, which is slow to 
 
 **Nothing happens until you ask:** Preparing a lab and building the VM are separate scripts, so you always get a chance to check the settings before anything is built.
 
-**Tested on:** Windows 11 with VMware Workstation Pro 17.5.2 and 26H1 Update 1, and CML-Free 2.11.0. Older versions of Workstation 17 may work, but haven't been tried.
+**Tested on:** Windows 11 with VMware Workstation Pro 17.5.2, 26H1 Update 1 and 26H2 (26.5.0), and CML-Free 2.11.0. Older versions of Workstation 17 may work, but haven't been tried.
 
 ## What you need
 
@@ -225,9 +225,9 @@ If the VM isn't running, it asks whether to start it: type **Y** and press Enter
 
 >**Note:** Let the kit start the VM the first time, not Workstation, and leave the VM alone in Workstation until Show-CmlLab.ps1 says CML is ready. CML installs from the kit's media folder through a shared folder, and Workstation blocks shared folders when it starts a VM it didn't create itself. If that happens, the install gives up after two and a half minutes, Show-CmlLab.ps1 says so, and the VM has to be removed and built again.
 
-2\. Wait. On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. The script says what the install is doing as each stage starts, such as installing updates or installing CML, and how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
+2\. Wait. On its first start, the VM installs updates and then CML, and restarts itself once, which takes about seven minutes, depending on your internet connection. Then the kit restarts it once more, which takes a minute or two (see below). The script says what the install is doing as each stage starts, such as installing updates or installing CML, and how long it's been once a minute. When CML is ready, it says its web address (for example https://192.168.129.130), copies the address to the clipboard, and asks whether to open it in your browser. You can run it again whenever you need the address.
 
-The first time CML is ready, the script also removes the VM's shared folder, as it was only needed for the install. From then on, the VM is like any other in Workstation. To see it there, choose **File > Open** and pick its .vmx file, which is named after VMName: with the default settings, **CML.vmx** in the kit's **vm\CML** folder, or in a folder named after VMName in your VMFolder. You can start it from Workstation, or with Show-CmlLab.ps1, which starts it in the background, without Workstation's window.
+The first time CML is ready, the script also removes the VM's shared folder, as it was only needed for the install. It also removes the setup passwords from the VM's settings file, where the install needed them; that means restarting the VM once, and then it waits for CML again. The passwords stay in **credentials\initial-credentials.txt**. If CML was already running when you ran the script, for example in a lab built with an earlier version of the kit, it asks before restarting the VM, in case labs are running. If you press Enter instead of typing **Y**, the setup passwords stay in the settings file, and a hostonly VM stays on nat, until you run the script again and type **Y**. From then on, the VM is like any other in Workstation. To see it there, choose **File > Open** and pick its .vmx file, which is named after VMName: with the default settings, **CML.vmx** in the kit's **vm\CML** folder, or in a folder named after VMName in your VMFolder. You can start it from Workstation, or with Show-CmlLab.ps1, which starts it in the background, without Workstation's window.
 
 3\. Open the address in your browser. Your browser will warn that the certificate isn't trusted. That's expected, because CML makes its own certificate, so carry on to the site. In Chrome and Edge, that means choosing **Advanced**, then **Continue to** (Edge) or **Proceed to** (Chrome) followed by the address.
 
@@ -339,7 +339,7 @@ The VM starts as a plain Ubuntu server. On its first start, it installs CML usin
 3. CML is installed, with what it needs: QEMU to run the nodes, Docker, the Cockpit management page, and a web server.
 4. CML's first-time setup runs with the users, passwords and hostname the kit prepared, instead of asking questions on the VM's console.
 5. The VM restarts once, and CML starts.
-6. Show-CmlLab.ps1 removes the shared folder, and switches the VM to hostonly networking if you chose that.
+6. Show-CmlLab.ps1 removes the shared folder. Then it restarts the VM once to remove the setup passwords from the VM's settings file, and switches it to hostonly networking at the same time if you chose that.
 
 Each stage is recorded in **serial.log**, next to the VM's .vmx file. Lines starting with **###** mark where Cisco's install moves on to its next part. If an install fails, that file shows how far it got, and it's the most useful thing to attach to a bug report.
 
@@ -382,7 +382,7 @@ Once you've run the scripts, the kit folder has these alongside the scripts, the
 What the kit does to keep things safe:
 
 - **Downloads are checked.** Cisco's CML files must pass Cisco's own digital signature check (if openssl from Git for Windows is installed). The Ubuntu image must match Ubuntu's published checksum. Cisco's cloud-cml install scripts must match the exact versions the kit was tested with, or they're deleted and nothing is built.
-- **Passwords stay private.** The setup passwords are made fresh for each lab. They're kept in the credentials folder and the VM's own folder, which only your Windows account (plus Windows itself and administrators) can open, even if the kit is outside your user folder. Inside the VM, the settings files that hold them can only be read by root.
+- **Passwords stay private.** The setup passwords are made fresh for each lab. They're kept in the credentials folder. The VM's settings file in its own folder also holds them, encoded but not encrypted, until CML is installed; Show-CmlLab.ps1 then removes them from it, unless you choose to leave that for later. Only your Windows account (plus Windows itself and administrators) can open either folder, even if the kit is outside your user folder. Inside the VM, the settings files that hold them can only be read by root.
 - **No password logins to the server underneath.** Its SSH login (port 1122) only accepts your SSH key.
 - **Nothing runs as administrator** except the two Hyper-V switch scripts, and only after Windows asks your permission. The settings they save can only be changed by administrators, and anything in that file the kit didn't write is ignored.
 

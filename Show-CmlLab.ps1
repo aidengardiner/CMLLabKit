@@ -8,13 +8,19 @@
     finished starting, then says the web address, copies it to the clipboard,
     and offers to open it in your browser. It also shows the SSH command.
     The first time CML is ready, it removes the VM's shared folder, which
-    was only needed for the install.
+    was only needed for the install, and restarts the VM once to remove the
+    setup passwords from its settings file.
 
 .EXAMPLE
     .\Show-CmlLab.ps1
 #>
 [CmdletBinding()]
-param()
+param(
+    # Both used only when this script runs itself: again after restarting the
+    # VM, and inside the one-at-a-time check below.
+    [Parameter(DontShow)][switch]$Restarted,
+    [Parameter(DontShow)][switch]$Locked
+)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Kit\Common.ps1')
@@ -36,6 +42,27 @@ if (-not (Test-Path -LiteralPath $vmx)) {
 $ws = Find-Workstation
 if (-not $ws) { Write-Host 'VMware Workstation isn''t installed, so the VM can''t be checked.'; return }
 $vmrun = Join-Path $ws 'vmrun.exe'
+
+# One copy at a time for each VM: two could switch it off and on, and change
+# its settings file, under each other. The rest runs inside this check, so the
+# lock is let go however it ends, including Ctrl+C. The lock is a named object
+# in Windows' memory that lasts while a script holds it, so a closed window
+# can't leave it behind.
+if (-not $Locked) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($vmx.ToLowerInvariant()))).Replace('-', '')
+    $isFirst = $false
+    $showLock = New-Object Threading.Mutex($false, "Local\CMLLabKit-Show-$id", [ref]$isFirst)
+    try {
+        if (-not $isFirst) {
+            Write-Host "Show-CmlLab.ps1 is already running for '$name' in another window. Carry on there, or close that window and run this again."
+            return
+        }
+        & $PSCommandPath -Locked
+        if (-not $?) { exit 1 }   # it has already said what went wrong
+    } finally { $showLock.Dispose() }
+    return
+}
 
 # $true or $false, or $null if Workstation didn't answer (see Invoke-Vmrun).
 function Test-Running {
@@ -120,7 +147,8 @@ function Get-LicenceText($ip) {
 # ------------------------------------------------------------------ wait
 # The first start takes about seven minutes (install, then a restart); later
 # starts about a minute. A progress line once a minute, not a stream.
-Write-Host "Waiting for CML on '$name' to be ready. The first start takes about seven minutes; after that, about a minute."
+if ($Restarted) { Write-Host "Waiting for CML on '$name' to start again, which takes about a minute." }
+else { Write-Host "Waiting for CML on '$name' to be ready. The first start takes about seven minutes; after that, about a minute." }
 Write-Host 'Press Ctrl+C to stop waiting; the VM carries on either way.'
 $limit = 30
 $start = Get-Date
@@ -238,37 +266,64 @@ if (Test-KitSharedFolder $vmx) {
     }
 }
 
-# ------------------------------------------------------------------ network
-# A hostonly lab is installed on nat, as the install needs the internet (see
-# Build-CmlLab.ps1). Now that CML is installed, switch it over: shut down,
-# change the network, start again, and wait for CML at its new address.
+# ------------------------------------------------------------------ after the install
+# Two things need the VM switched off, so they share one restart:
+# - A hostonly lab is installed on nat, as the install needs the internet (see
+#   Build-CmlLab.ps1). Now it's switched over, and gets a new address.
+# - The setup passwords in the VM's settings file are cleared (see
+#   Clear-FirstBootData in Kit\Common.ps1).
 $pending = Get-PendingNetworkPath $P
+$toHostonly = $false
 if (Test-Path -LiteralPath $pending) {
-    $want = "$(Get-Content -LiteralPath $pending -Raw)".Trim()
-    if ($want -ne 'hostonly') {
-        Remove-Item -LiteralPath $pending -Force   # not one the kit writes
-    } else {
-        Write-Host ''
-        if ($sharedNote) { Write-Host $sharedNote; $sharedNote = $null }
-        Write-Host 'CML is installed. Now switching the VM to hostonly networking, as set in LabConfig.ps1.'
-        Write-Host 'It shuts down and starts again, which takes a minute or two, and then gets a new address.'
-        if (-not (Stop-KitVm $vmrun $vmx)) {
-            Write-Host "The VM didn't shut down, so it's still on nat. $VmrunStuckText Then run this again."
-            Invoke-DoneSound
-            return
-        }
-        Set-VmxValue $vmx 'ethernet0.connectionType' 'hostonly'
-        Remove-Item -LiteralPath $pending -Force
-        if (-not (Start-KitVm $vmrun $vmx)) {
-            Write-Host 'It''s switched to hostonly but didn''t start again. Run this again to start it.'
-            Invoke-DoneSound
-            return
-        }
-        # Run this script again to wait for CML at the new address and report
-        # it; nothing is left for it to switch, so it only waits and reports.
-        & $PSCommandPath
+    if ("$(Get-Content -LiteralPath $pending -Raw)".Trim() -eq 'hostonly') { $toHostonly = $true }
+    else { Remove-Item -LiteralPath $pending -Force }   # not one the kit writes
+}
+$clear = Test-FirstBootDataLeft $vmx
+# Straight after an install (this run saw its stages) the VM isn't in use yet,
+# so it just restarts. Otherwise CML was already running, perhaps with labs,
+# so ask first. That includes a hostonly lab whose install finished while
+# nobody was running this. Enter leaves everything, and the next run asks again.
+if (($clear -or $toHostonly) -and $stageSaid -lt 0) {
+    Write-Host ''
+    if ($sharedNote) { Write-Host $sharedNote; $sharedNote = $null }
+    if ($toHostonly) { Write-Host 'The VM is still on nat networking, which the install needed. It hasn''t been switched to hostonly yet, as set in LabConfig.ps1.' }
+    if ($clear) { Write-Host 'The VM''s settings file still holds the setup passwords from the install. CML doesn''t need them there any more.' }
+    Write-Host 'Finishing this means restarting the VM once, which takes a minute or two and stops any labs that are running.'
+    $answer = Read-Host 'Type Y to restart the VM now and finish, or press Enter to leave it for now'
+    if ($answer -ne 'Y') {
+        if ($toHostonly) { Write-Host 'Left for now, so the VM stays on nat, with internet access.' }
+        if ($clear) { Write-Host 'Left for now, so the setup passwords stay in the VM''s settings file.' }
+        Write-Host 'Run this again whenever you want to finish it.'
+        $clear = $false; $toHostonly = $false
+    }
+}
+if ($toHostonly -or $clear) {
+    Write-Host ''
+    if ($sharedNote) { Write-Host $sharedNote; $sharedNote = $null }
+    if ($toHostonly) { Write-Host 'CML is installed. Now switching the VM to hostonly networking, as set in LabConfig.ps1.' }
+    if ($clear) { Write-Host 'Removing the setup passwords from the VM''s settings file, now that the install is done.' }
+    $newIp = if ($toHostonly) { ', and then gets a new address' } else { '' }
+    Write-Host "The VM shuts down and starts again, which takes a minute or two$newIp."
+    if (-not (Stop-KitVm $vmrun $vmx)) {
+        Write-Host "The VM didn't shut down, so nothing has been changed. $VmrunStuckText Then run this again."
+        Invoke-DoneSound
         return
     }
+    if ($toHostonly) {
+        Set-VmxValue $vmx 'ethernet0.connectionType' 'hostonly'
+        Remove-Item -LiteralPath $pending -Force
+    }
+    if ($clear) { Clear-FirstBootData $vmx }
+    if (-not (Start-KitVm $vmrun $vmx)) {
+        Write-Host 'The change is made, but the VM didn''t start again. Run this again to start it.'
+        Invoke-DoneSound
+        return
+    }
+    # Run this script again to wait for CML (at its new address, for hostonly)
+    # and report it; nothing is left to change, so it only waits and reports.
+    & $PSCommandPath -Restarted -Locked
+    if (-not $?) { exit 1 }   # passes a failure on, as above
+    return
 }
 
 # ------------------------------------------------------------------ report
@@ -296,5 +351,6 @@ if (Test-Path $P.SshKey) {
 }
 Write-Host ''
 Invoke-DoneSound   # CML may have taken minutes; the sound says it's ready
+$showLock.Dispose()   # nothing left to change, so this question mustn't hold up another window
 $answer = Read-Host 'Type Y to open CML in your browser now, or press Enter to finish'
 if ($answer -eq 'Y') { Start-Process $url }

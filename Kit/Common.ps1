@@ -136,6 +136,8 @@ function Test-KitVm($P, $Vmx) {
 # Whether the build finished. The first-boot settings are the last thing the
 # build writes, all at once, so a .vmx without them is from a build that failed
 # part-way: it would start as plain Ubuntu, with nothing to install CML.
+# Once CML is installed the value is cleared, but the line stays (see
+# Clear-FirstBootData).
 function Test-VmFinished($Vmx) { Test-VmxKey $Vmx 'guestinfo.userdata' }
 
 # Runs vmrun with a time limit. Returns an object with ExitCode and Lines (the
@@ -280,15 +282,51 @@ function Remove-KnownHostKeys($KnownHosts, $Ip, [string[]]$Keys, [switch]$CountO
     $drop.Count
 }
 
-# Sets one setting in a switched-off VM's .vmx, keeping everything else.
-function Set-VmxValue($Vmx, $Key, $Value) {
-    $lines = [IO.File]::ReadAllLines($Vmx)
+# Sets one setting in a switched-off VM's .vmx, keeping everything else. With
+# -Remove, also deletes those settings, in the same write. The new version is
+# written beside the .vmx, then swapped in with one step, so if this is
+# interrupted the .vmx is either the old one or the new one, never part of
+# each. The swap keeps the .vmx's permissions. The new file's name is unique,
+# and only the file made here is ever cleaned up.
+function Set-VmxValue($Vmx, $Key, $Value, [string[]]$Remove = @()) {
     $pat = '^\s*' + [regex]::Escape($Key) + '\s*='
     $new = "$Key = `"$Value`""
     $found = $false
-    $out = foreach ($l in $lines) { if ($l -match $pat) { $found = $true; $new } else { $l } }
+    $out = foreach ($l in [IO.File]::ReadAllLines($Vmx)) {
+        if ($l -match $pat) { $found = $true; $new; continue }
+        $name = ($l -split '=', 2)[0].Trim()
+        if ($Remove -notcontains $name) { $l }
+    }
     if (-not $found) { $out = @($out) + $new }
-    [IO.File]::WriteAllLines($Vmx, [string[]]$out, (New-Object Text.UTF8Encoding($false)))
+    $tmp = "$Vmx.$([Guid]::NewGuid().ToString('N')).new"
+    $stream = [IO.File]::Open($tmp, 'CreateNew', 'Write', 'None')   # fails if the file exists, before the clean-up below applies
+    try {
+        try {
+            $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((@($out) -join "`r`n") + "`r`n")
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+        [IO.File]::Replace($tmp, $Vmx, [NullString]::Value)   # no backup copy: it would hold the old values
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+    }
+}
+
+# The first-boot data in the .vmx (guestinfo.userdata) holds the setup
+# passwords, the cluster secret and any licence token, only encoded, not
+# encrypted. It's needed for the install and never again, so Show-CmlLab.ps1
+# clears it once CML is installed. "---" is cloud-init's own "no data" value:
+# the line stays, so Test-VmFinished still sees a finished build, and the
+# metadata (the instance ID) stays too, so cloud-init knows it's the same VM
+# and doesn't set it up again. vmrun can't change guestinfo settings on a
+# running VM, so the VM must be switched off.
+# The encoding setting goes too, as "---" isn't encoded; if it's still there,
+# the clear-out isn't complete.
+function Test-FirstBootDataLeft($Vmx) {
+    $l = Select-String -LiteralPath $Vmx -Pattern '^\s*guestinfo\.userdata\s*=' | Select-Object -First 1
+    [bool]($l -and ($l.Line -notmatch '=\s*"---"\s*$' -or (Test-VmxKey $Vmx 'guestinfo.userdata.encoding')))
+}
+function Clear-FirstBootData($Vmx) {
+    Set-VmxValue $Vmx 'guestinfo.userdata' '---' -Remove 'guestinfo.userdata.encoding'
 }
 
 # Shuts the VM down, gently, then by force after 90 seconds. Returns $true
